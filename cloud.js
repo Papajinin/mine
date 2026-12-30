@@ -72,6 +72,14 @@ const cloud = (() => {
     all.forEach(d => { const v = d.data(); at = Math.max(at, v.at ? v.at.toMillis() : 0); for (const [k, b] of Object.entries(v.s || {})) list.push([...k.split(',').map(Number), b.toUint8Array()]); });
     await h.swap(saved.seed, list, saved.view, owner(at));
   }
+  // 처음부터 다시: 저장된 땅의 번호를 먼저 새 땅으로 바꾸고, 되면 이 기기도 바꿈. 옛날 땅은 games/{옛 번호}에 남음
+  async function restart() {
+    if (!sync.uid) { await h.begin(h.make(), undefined); return true; } // 로그인한 적이 없는 기기
+    if (!user || !stops.length || state !== 'on') return false;         // 인터넷이 없으면 못 함 (나중에 옛날 땅이 다시 내려오므로)
+    await push(); const g = h.make();
+    try { await Promise.race([me().set({ v: 1, seed: g.seed, opened: g.stats.opened, view: { x: 0, y: 0, z: 32 }, at: stamp() }, { merge: true }), new Promise((_, no) => setTimeout(no, 8000))]); } catch (e) { return false; }
+    const my = (leave(), turn); await h.begin(g, owner(0)); adopt(); listen(my); say('on'); soon(300); return true;
+  }
   function listen(my) { // 다른 기기에서 푼 땅을 바로 받음
     const seed = h.game().seed, seen = Math.max(0, sync.at - 60000);
     stops.push(me().onSnapshot(d => { if (my === turn && d.exists && !d.metadata.hasPendingWrites && d.data().seed !== h.game().seed) { leave(); link(); } }, lost));
@@ -111,7 +119,7 @@ const cloud = (() => {
   document.addEventListener('visibilitychange', () => { if (document.hidden) push(); });
   return {
     me: () => user && stops.length ? { uid: user.uid, email: user.email, db } : null,
-    start, login, logout, meta, push,
+    restart, start, login, logout, meta, push,
     changed(list) { if (!sync.uid || !list.length) return; list.forEach(c => pending.add(key(c))); soon(); },
     info: () => ({ state, email: user ? user.email : '', left: pending.size, pushing })
   };

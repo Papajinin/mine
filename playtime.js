@@ -34,5 +34,5 @@ const playtime = (() => {
   ['pointerdown', 'pointermove', 'wheel', 'keydown'].forEach(n => document.addEventListener(n, () => { touched = Date.now(); }, { capture: true, passive: true }));
   document.addEventListener('visibilitychange', () => { last = Date.now(); if (document.hidden) save(); else { touched = last; shown = ''; tick(); } });
   addEventListener('pagehide', save);
-  return { start(f, g) { onNudge = f; onTime = g || onTime; last = touched = Date.now(); tick(); setInterval(tick, 1000); }, tick, long, today: () => today(Date.now()), monday: () => monday(Date.now()), others(v) { more = v; draw(); }, get: () => ({ ...t }), set(v) { Object.assign(t, v); shown = ''; }, touch(at) { touched = at; } };
+  return { start(f, g) { onNudge = f; onTime = g || onTime; last = touched = Date.now(); tick(); setInterval(tick, 1000); }, reset() { t.s = t.d = t.w = 0; shown = ''; save(); draw(); }, tick, long, today: () => today(Date.now()), monday: () => monday(Date.now()), others(v) { more = v; draw(); }, get: () => ({ ...t }), set(v) { Object.assign(t, v); shown = ''; }, touch(at) { touched = at; } };
 })();

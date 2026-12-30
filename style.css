@@ -14,13 +14,10 @@ canvas { image-rendering: pixelated; display: block; }
 .app { position: fixed; inset: 0; display: flex; flex-direction: column; }
 
 header { display: flex; align-items: flex-end; gap: 22px; padding: calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 18px) 10px calc(env(safe-area-inset-left) + 18px); border-bottom: 4px solid var(--t3); }
-.fields span, .next span { display: block; white-space: nowrap; }
-.fields b { display: block; font-size: 48px; line-height: 44px; min-width: 84px; margin-top: 8px; }
-.next span { margin-bottom: 8px; }
-.bar { display: flex; gap: 4px; margin-bottom: 4px; }
-.bar i { width: 8px; height: 14px; background: var(--t2); }
-.bar i.on { background: var(--t4); }
-.xy { margin-left: auto; display: grid; grid-template-columns: auto minmax(44px, auto); column-gap: 8px; align-items: center; line-height: 28px; }
+.fields span { display: block; white-space: nowrap; }
+.fields b { display: block; font-size: 36px; line-height: 36px; min-width: 81px; margin-top: 8px; }
+#goalPic { width: 124px; height: 62px; flex: none; margin: 0 auto; } #goalPic.mark { width: 88px; height: 64px; }
+.xy { flex: none; display: grid; grid-template-columns: auto minmax(44px, auto); column-gap: 8px; align-items: center; line-height: 28px; }
 .xy i { font-style: normal; }
 .xy b { font-size: 24px; text-align: right; }
 
@@ -52,7 +49,9 @@ button:focus-visible { outline: 4px solid var(--t4); outline-offset: 2px; }
 .big { display: flex; align-items: flex-end; gap: 14px; }
 .big b { font-size: 48px; line-height: 48px; }
 .big span { padding-bottom: 5px; }
-#pitch { width: 320px; height: 124px; max-width: 100%; margin: 12px auto 14px; }
+#pitch { width: 248px; height: 124px; max-width: 100%; margin: 12px auto 14px; }
+#pitch.mark { width: 264px; height: 192px; }
+.record .left { text-align: center; }
 .row { display: flex; align-items: center; height: 36px; color: var(--tx); }
 .row em { flex: 1; height: 2px; margin: 8px 10px 0; background: repeating-linear-gradient(90deg, var(--t2) 0 2px, transparent 2px 8px); }
 .row b { font-size: 24px; }
@@ -79,7 +78,7 @@ button:focus-visible { outline: 4px solid var(--t4); outline-offset: 2px; }
 .arrive p { margin: 10px 0 20px; }
 .arrive button { background: var(--t4); color: var(--bg); padding: 14px 28px; min-height: 48px; }
 .arrive button:active { background: var(--t3); }
-@media (max-width: 380px) { header { gap: 14px; padding-left: 14px; padding-right: 14px; } }
+@media (max-width: 380px) { .fields span { letter-spacing: -1px; } header { gap: 8px; padding-left: 14px; padding-right: 14px; } }
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
 
 /* 설정 화면 */
@@ -110,6 +109,8 @@ button:focus-visible { outline: 4px solid var(--t4); outline-offset: 2px; }
 #nameBox { margin-bottom: 18px; border-bottom: 2px solid var(--t2); padding-bottom: 6px; }
 .name { display: flex; gap: 10px; } .name input { flex: 1; min-width: 0; font: inherit; color: var(--tx); background: var(--t1); border: 4px solid var(--t2); border-radius: 0; padding: 0 12px; height: 52px; -webkit-user-select: text; user-select: text; outline: none; } .name input:focus { border-color: var(--t4); }
 .name button { border: 4px solid var(--t4); color: var(--t4); padding: 0 18px; }
+
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; } .arrive .two button { padding: 14px 6px; border: 4px solid var(--t4); } .arrive .two .line { background: none; color: var(--t4); }
 
 /* 시작 화면 */
 .splash { position: fixed; inset: 0; z-index: 9; background: var(--bg); touch-action: none; }

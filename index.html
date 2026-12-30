@@ -9,13 +9,13 @@
   <meta name="apple-mobile-web-app-title" content="MINE">
   <meta name="theme-color" content="#050c16">
   <link rel="manifest" href="manifest.json">
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=9">
-  <link rel="icon" type="image/png" href="apple-touch-icon.png?v=9">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=10">
+  <link rel="icon" type="image/png" href="apple-touch-icon.png?v=10">
   <title>MINE</title>
   <script>
     try { if (localStorage.getItem('zero.theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch (e) {}
     // 새 버전 스스로 받기 (다른 앱과 같은 방식): 올릴 때마다 APP_VERSION과 version.txt를 같이 올린다
-    const APP_VERSION = 9;
+    const APP_VERSION = 10;
     if (location.protocol === 'https:') (function () {
       const t0 = Date.now(), key = 'zero.updated';
       fetch('version.txt?t=' + t0, { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(txt => {
@@ -26,14 +26,14 @@
       }).catch(() => {});
     })();
   </script>
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
   <div class="splash" id="splash" aria-hidden="true"><canvas id="splashArt"></canvas></div>
   <div class="app">
     <header>
       <div class="fields"><span id="fieldName">축구장</span><b id="fields">0.0</b></div>
-      <div class="next"><span>다음 명소</span><div class="bar" id="bar"></div></div>
+      <canvas id="goalPic" aria-hidden="true"></canvas>
       <div class="xy" id="xy"></div>
     </header>
     <div class="time" id="time" aria-label="플레이 시간"></div>
@@ -56,8 +56,16 @@
       <h2>화면</h2><div class="seg" id="segTheme"><button type="button" data-v="dark">밤</button><button type="button" data-v="light">낮</button></div>
       <h2>소리</h2><div class="seg" id="segSound"><button type="button" data-v="on">켜기</button><button type="button" data-v="off">끄기</button></div>
       <h2>저장</h2><p id="gWho" class="who" hidden></p><p id="gMsg" role="status"></p><button type="button" class="wide" id="gBtn"></button>
+      <h2>처음부터 다시</h2><button type="button" class="wide" id="againBtn">새 땅에서 시작</button><p id="againMsg" role="status" hidden>로그인하고 인터넷이 연결된 다음에 할 수 있어요</p>
     </div>
   </section>
+  <div class="arrive" id="again" role="dialog" aria-modal="true" aria-labelledby="againName" hidden>
+    <div class="arrive-box">
+      <h2 id="againName">정말 처음부터 할까요</h2>
+      <p id="againText"></p>
+      <div class="two"><button id="againNo" type="button">그만두기</button><button id="againYes" class="line" type="button">새로 시작</button></div>
+    </div>
+  </div>
   <div class="arrive" id="choose" role="dialog" aria-modal="true" aria-labelledby="chooseName" hidden>
     <div class="arrive-box">
       <h2 id="chooseName">어느 땅으로 할까요</h2>
@@ -75,16 +83,16 @@
       <button id="arriveGo" type="button">계속하기</button>
     </div>
   </div>
-  <script src="engine.js?v=9"></script>
-  <script src="landmarks.js?v=9"></script>
-  <script src="board.js?v=9"></script>
-  <script src="skins.js?v=9"></script>
-  <script src="playtime.js?v=9"></script>
-  <script src="store.js?v=9"></script>
-  <script src="sound.js?v=9"></script>
-  <script src="cloud.js?v=9"></script>
-  <script src="rank.js?v=9"></script>
-  <script src="main.js?v=9"></script>
-  <script src="splash.js?v=9"></script>
+  <script src="engine.js?v=10"></script>
+  <script src="landmarks.js?v=10"></script>
+  <script src="board.js?v=10"></script>
+  <script src="skins.js?v=10"></script>
+  <script src="playtime.js?v=10"></script>
+  <script src="store.js?v=10"></script>
+  <script src="sound.js?v=10"></script>
+  <script src="cloud.js?v=10"></script>
+  <script src="rank.js?v=10"></script>
+  <script src="main.js?v=10"></script>
+  <script src="splash.js?v=10"></script>
 </body>
 </html>

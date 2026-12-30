@@ -14,7 +14,7 @@ function applyTheme(t, name = skin) { // t: 낮·밤, name: 스킨
   for (const [k, v] of Object.entries({ bg: C.bg, t1: C.t1, t2: C.t2, t3: C.t3, t4: C.t4, lb: C.lb, tx: C.tx, red: C.flag, red2: C.red2 })) root.style.setProperty('--' + k, v);
   document.querySelector('meta[name=theme-color]').content = C.bg;
   try { localStorage.setItem('zero.theme', t); localStorage.setItem('zero.skin', name); } catch (e) {}
-  board.setTheme(t);
+  board.setTheme(t); if (game) drawHead();
 }
 
 // ---------- 저장 ----------
@@ -42,8 +42,9 @@ async function swapGame(next, view, sync) { // 다른 땅으로 바꿈
 const cloudHooks = {
   on() { rank.join().then(() => { drawCloud(); rank.watchAgain(); }); },
   game: () => game, save: saveNow, draw: () => drawCloud(), view: () => ({ view: gameMeta().view }),
-  fresh(sync) { const g = createGame(goodSeed(newSeed)); g.start(); return swapGame(g, null, sync); },
-  swap(seed, list, view, sync) { const g = createGame(seed); list.forEach(([x, y, d]) => g.unpack(x, y, d)); g.recount(); return swapGame(g, view, sync); },
+  make() { const g = createGame(goodSeed(newSeed)); g.start(); return g; }, begin: (g, sync) => swapGame(g, null, sync),
+  fresh(sync) { return swapGame(cloudHooks.make(), null, sync); },
+  swap(seed, list, view, sync) { const g = createGame(seed); list.forEach(([x, y, d]) => g.unpack(x, y, d)); if (list.length) g.recount(); else g.start(); return swapGame(g, view, sync); },
   merge(list) { // 다른 기기에서 푼 구역
     for (const [x, y, d] of list) { const old = game.chunk(x, y); game.dirty.delete(old); game.unpack(x, y, d); }
     game.recount(); if (store) store.save(gameMeta(), list).catch(warn); drawHead(); board.draw();
@@ -57,7 +58,6 @@ function warn() { if (!warned) { warned = true; toast('저장이 안 되고 있�
 
 // ---------- 위쪽 숫자 ----------
 const land = s => (s.opened + s.mines) / 100; // 푼 넓이 (구역 단위): 연 칸 + 다 푼 구역의 지뢰 칸
-const soccer = n => Math.floor(n / SOCCER * 10 + 1e-9) / 10;
 const nextMark = n => LANDMARKS.findIndex(l => l.need > n);
 let shownXY = '';
 function drawXY() {
@@ -66,11 +66,16 @@ function drawXY() {
   if (!$('xy').firstChild) $('xy').innerHTML = '<i>X</i><b></b><i>Y</i><b></b>';
   const b = $('xy').querySelectorAll('b'); b[0].textContent = x; b[1].textContent = y;
 }
+function goalNow(n) { // 지금 채우는 것: 경기장을 차례로, 축구장을 채운 뒤에는 다음 명소. n = 푼 넓이(구역)
+  const c = COURTS.find(c => c.need > n * 100), i = nextMark(n);
+  if (c) return { name: c.name, part: n * 100 / c.need, text: Math.floor(n * 100 / c.need * 100 + 1e-9) + '%', left: 100 - Math.floor(n * 100 / c.need * 100 + 1e-9) + '%' };
+  if (i < 0) return { name: '축구장', part: 1, text: comma(Math.floor(n / SOCCER)) + '개', left: '' }; // 명소까지 다 지은 뒤
+  const p = Math.floor(n / LANDMARKS[i].need * 1000 + 1e-9); return { name: LANDMARKS[i].name, mark: i, part: n / LANDMARKS[i].need, text: (p / 10).toFixed(1) + '%', left: ((1000 - p) / 10).toFixed(1) + '%' };
+}
+let shownGoal = '';
 function drawHead() {
-  const n = land(game.stats), i = nextMark(n), c = COURTS.find(c => c.need > n * 100) || COURTS[COURTS.length - 1]; // 다음 경기장. 축구장을 채운 뒤에는 축구장 몇 개인지
-  $('fieldName').textContent = c.name; $('fields').textContent = (Math.floor(n * 100 / c.need * 10 + 1e-9) / 10).toFixed(1);
-  const from = i > 0 ? LANDMARKS[i - 1].need : 0, part = i < 0 ? 10 : Math.floor((n - from) / (LANDMARKS[i].need - from) * 10);
-  $('bar').innerHTML = Array.from({ length: 10 }, (_, k) => `<i class="${k < part ? 'on' : ''}"></i>`).join('');
+  const c = goalNow(land(game.stats)); $('fieldName').textContent = c.name; $('fields').textContent = c.text;
+  const k = [c.name, Math.floor(c.part * 122), Math.floor(c.part * 32), theme, skin].join(); if (k !== shownGoal) { shownGoal = k; paintGoal($('goalPic'), c); } // 기록 화면과 같은 그림
   drawXY();
 }
 
@@ -249,6 +254,14 @@ const pick = (id, f) => $(id).querySelectorAll('button').forEach(b => { b.onclic
 pick('skins', v => applyTheme(theme, v)); pick('segTheme', v => applyTheme(v)); pick('segSound', v => { if ((v === 'on') !== sound.isOn() && sound.toggle()) sound.play('flag'); });
 $('gBtn').onclick = () => cloud.info().state === 'on' || cloud.info().email ? cloud.logout() : cloud.login();
 $('nameBox').onsubmit = async e => { e.preventDefault(); $('nameIn').blur(); $('nameMsg').textContent = await rank.rename($('nameIn').value) ? '바꿨어요' : '바꾸지 못했어요'; drawCloud(); setTimeout(() => { $('nameMsg').textContent = '랭킹에 이 이름으로 보여요'; }, 2500); };
+// 처음부터 다시
+$('againBtn').onclick = () => { $('againText').textContent = `지금 땅 ${comma(game.stats.opened)}칸과 이번 주 랭킹, 플레이 시간이 모두 0이 돼요`; $('again').hidden = false; $('againNo').focus({ preventScroll: true }); };
+$('againNo').onclick = () => { $('again').hidden = true; };
+$('againYes').onclick = async () => {
+  $('againYes').disabled = true; const ok = await cloud.restart().catch(e => { console.warn(e); return false; }); $('againYes').disabled = false; $('again').hidden = true;
+  if (!ok) { $('againMsg').hidden = false; return; }
+  await rank.reset(); $('againMsg').hidden = true; $('settings').hidden = true; toast('새 땅에서 시작해요');
+};
 function drawCloud() {
   const c = cloud.info(), inside = !!c.email;
   $('gBtn').textContent = inside ? '로그아웃' : c.state === 'load' ? '연결하는 중' : '구글 로그인'; $('gBtn').disabled = !inside && c.state === 'load';
@@ -264,22 +277,51 @@ function drawSettings() {
 }
 
 // ---------- 기록 화면 ----------
-function paintPitch(cv, part) { // 지금 채우는 축구장 하나
-  const g = cv.getContext('2d'), C = COLORS[theme], w = cv.width, h = cv.height;
-  const box = (x, y, a, b, c) => { g.fillStyle = c; g.fillRect(x, y, a, b); };
+function paintGoal(cv, c) { const mark = c.mark !== undefined; cv.width = mark ? 44 : 124; cv.height = mark ? 32 : 62; cv.className = mark ? 'mark' : ''; if (mark) paintMark(cv, c.mark, c.part); else paintCourt(cv, c.name, c.part); }
+function paintMark(cv, i, part) { // 짓고 있는 명소: 아래부터 채운 만큼 밝게
+  const g = cv.getContext('2d'), C = COLORS[theme], y = 32 - Math.floor(32 * part); paintArt(g, i, C.t2, C.bg);
+  g.save(); g.beginPath(); g.rect(0, y, 44, 32 - y); g.clip(); paintArt(g, i, C.t4, C.bg); g.restore();
+}
+function paintCourt(cv, name, part) { // 지금 채우는 경기장을 위에서 본 그림 (124 x 62 도트). part: 채운 만큼
+  const g = cv.getContext('2d'), C = COLORS[theme], w = cv.width, h = cv.height, m = w >> 1, k = h >> 1;
+  const box = (x, y, a, b, c = C.t3) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), a, b); };
+  const frame = (x, y, a, b) => { box(x, y, a, 1); box(x, y + b - 1, a, 1); box(x, y, 1, b); box(x + a - 1, y, 1, b); };
+  const arc = (x, y, rx, ry = rx, from = 0, to = 360, gap = 0) => { const n = Math.ceil((rx + ry) * 4); for (let i = 0; i <= n; i++) { const a = (from + (to - from) * i / n) * Math.PI / 180; if (gap && Math.floor(i / gap) % 2) continue; box(x + Math.cos(a) * rx, y + Math.sin(a) * ry, 1, 1); } };
+  const both = f => { f(x => x, 0); f(x => w - 1 - x, 1); }; // 왼쪽과 오른쪽에 똑같이. f(자리, 뒤집힘)
+  const half = (r, x, y, rx, ry, gap) => arc(r ? w - 1 - x : x, y, rx, ry, r ? 90 : -90, r ? 270 : 90, gap);
   box(0, 0, w, h, C.t3); box(1, 1, w - 2, h - 2, C.bg); box(1, 1, Math.round((w - 2) * part), h - 2, C.t2);
-  const frame = (x, y, a, b) => { box(x, y, a, 1, C.t3); box(x, y + b - 1, a, 1, C.t3); box(x, y, 1, b, C.t3); box(x + a - 1, y, 1, b, C.t3); };
-  const m = w >> 1, k = h >> 1; box(m, 0, 1, h, C.t3); frame(0, k - 17, 21, 35); frame(w - 21, k - 17, 21, 35); frame(0, k - 9, 9, 19); frame(w - 9, k - 9, 9, 19);
-  for (let i = 0; i < 80; i++) box(m + Math.round(Math.cos(i / 40 * Math.PI) * 11), k + Math.round(Math.sin(i / 40 * Math.PI) * 11), 1, 1, C.t3);
+  const draw = {
+    배구장() { box(m - 1, 0, 3, h); both(X => { box(X(m - 21), 0, 1, h); }); for (let y = 2; y < h; y += 4) box(m, y, 1, 2, C.bg); }, // 네트, 공격선
+    농구장() {
+      box(m, 0, 1, h); arc(m, k, 9);
+      both((X, r) => { const L = (x, y, a, b) => box(r ? w - x - a : x, y, a, b); L(0, k - 10, 27, 1); L(0, k + 10, 27, 1); L(26, k - 10, 1, 21); half(r, 26, k, 8, 10); L(0, 4, 14, 1); L(0, h - 5, 14, 1); half(r, 13, k - .5, 25, 26.5); L(6, k - 4, 1, 9); arc(X(9), k, 2); }); // 골밑, 자유투, 3점선, 골대
+    },
+    핸드볼장() {
+      box(m, 0, 1, h);
+      both((X, r) => { const L = (x, y, a, b) => box(r ? w - x - a : x, y, a, b), q = (y, rx, ry, up, gap) => arc(X(0), y, rx, ry, r ? 180 : 0, r ? (up ? 270 : 90) : (up ? -90 : 90), gap); q(k - 5, 25, 19, true); q(k + 5, 25, 19, false); L(25, k - 5, 1, 11); q(k - 5, 37, 26, true, 5); q(k + 5, 37, 26, false, 5); for (let y = k - 5; y < k + 5; y += 4) L(37, y, 1, 2); L(29, k - 2, 1, 5); L(0, k - 5, 3, 11); }); // 6m, 9m, 7m 선, 골대
+    },
+    아이스하키장() {
+      const R = 15; for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) if (Math.hypot(R - x - .5, R - y - .5) > R - 1) for (const [a, b] of [[x, y], [w - 1 - x, y], [x, h - 1 - y], [w - 1 - x, h - 1 - y]]) box(a, b, 1, 1, C.bg); // 둥근 모서리
+      arc(R, R, R - .5, R - .5, 180, 270); arc(w - 1 - R, R, R - .5, R - .5, 270, 360); arc(w - 1 - R, h - 1 - R, R - .5, R - .5, 0, 90); arc(R, h - 1 - R, R - .5, R - .5, 90, 180);
+      box(m - 1, 0, 2, h); arc(m, k, 10); both((X, r) => { box(r ? w - 43 : 41, 0, 2, h); box(X(10), 2, 1, h - 4); half(r, 11, k, 6, 6); for (const y of [16, h - 17]) { arc(X(25), y, 9); box(X(25), y, 1, 1); } }); // 파란 선, 골라인, 페이스오프
+    },
+    양궁장() { // 왼쪽 선에서 오른쪽 과녁으로
+      box(20, 0, 1, h); for (let y = 2; y < h; y += 5) box(12, y, 1, 3); for (const x of [47, 74]) for (let y = 3; y < h; y += 6) box(x, y, 1, 2);
+      for (let i = 0; i < 4; i++) { const y = 8 + i * 15; if (i) for (let x = 20; x < w; x += 4) box(x, y - 7, 2, 1); arc(w - 14, y, 6); arc(w - 14, y, 3); box(w - 14, y, 1, 1); box(18, y, 5, 1); }
+    },
+    축구장() { box(m, 0, 1, h); arc(m, k, 11); both((X, r) => { const F = (y, a, b) => frame(r ? w - a : 0, y, a, b); F(k - 17, 21, 35); F(k - 9, 9, 19); }); }
+  };
+  (draw[name] || draw.축구장)();
 }
 function openRecord() {
-  const s = game.stats, n = land(s), i = nextMark(n), got = LANDMARKS.filter(l => l.need <= n).length;
+  const s = game.stats, n = land(s), court = goalNow(n), i = nextMark(n), got = LANDMARKS.filter(l => l.need <= n).length;
   const row = (a, b) => `<div class="row"><span>${a}</span><em></em><b>${b}</b></div>`;
   $('recordBody').innerHTML = `
     <section id="family"></section>
-    <div class="big"><b>${soccer(n).toFixed(1)}</b><span>축구장</span></div>
-    <canvas id="pitch" width="160" height="62"></canvas>
-    ${row('연 타일', comma(s.opened))}${row('클리어한 구역', comma(s.cleared))}${row('찾은 지뢰', comma(s.mines))}${row('고난도 구역', comma(s.hard))}
+    <div class="big"><b>${court.text}</b><span>${court.name}</span></div>
+    <canvas id="pitch"></canvas>
+    ${court.left ? `<p class="left">완성까지 ${court.left} 남았어요</p>` : ''}
+    ${row('연 타일', comma(s.opened))}${n >= SOCCER ? row('푼 넓이', `축구장 ${(Math.floor(n / SOCCER * 10 + 1e-9) / 10).toFixed(1)}개`) : ''}${row('클리어한 구역', comma(s.cleared))}${row('찾은 지뢰', comma(s.mines))}${row('고난도 구역', comma(s.hard))}
     <h2>가장 멀리</h2>
     <div class="four">${[['동', s.east], ['서', s.west], ['남', s.south], ['북', s.north]].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
     <h2>경기장<span>${COURTS.filter(c => c.need <= n * 100).length}/${COURTS.length}</span></h2>
@@ -287,7 +329,7 @@ function openRecord() {
     <h2>세계 명소<span>${got}/${LANDMARKS.length}</span></h2>
     ${i < 0 ? '' : `<p>다음 명소까지 ${comma(Math.ceil(LANDMARKS[i].need - n))}구역</p>`}
     <div class="marks">${LANDMARKS.map((l, k) => k < got ? `<div class="got"><canvas width="44" height="32" data-art="${k}"></canvas><span>${l.name}</span></div>` : '<div><i>?</i></div>').join('')}</div>`;
-  const f = n / SOCCER; paintPitch($('pitch'), f - Math.floor(f));
+  paintGoal($('pitch'), court);
   document.querySelectorAll('[data-art]').forEach(c => paintArt(c.getContext('2d'), +c.dataset.art, COLORS[theme].t4, COLORS[theme].bg));
   $('record').hidden = false; $('recordBody').scrollTop = 0; drawFamily(); rank.watch(drawFamily);
 }

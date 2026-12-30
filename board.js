@@ -125,7 +125,7 @@ function createBoard(canvas, getGame) {
   function fly(x, y, z, end) {             // 그곳으로 다가가기
     const a = view.z, dx = (x - view.x) * a, dy = (y - view.y) * a;
     if (Math.hypot(dx, dy) > 2500) { stop(); view.x = x; view.y = y; view.z = z; draw(); if (end) end(); return; }
-    run(420, t => { view.z = a * Math.pow(z / a, t); view.x = x - dx * (1 - t) / view.z; view.y = y - dy * (1 - t) / view.z; }, end);
+    run(420, t => { view.z = a * Math.pow(z / a, t); view.x = x - dx * (1 - t) / view.z; view.y = y - dy * (1 - t) / view.z; if (t === 1) Object.assign(view, { x, y, z }); }, end);
   }
 
   // ---------- 게임판 ----------

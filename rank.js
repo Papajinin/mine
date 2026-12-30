@@ -9,7 +9,7 @@ const rank = (() => {
   let s = { uid: '', ...zero() }, dev = '', name = '', dirty = false, kept = 0, stop = null, joined = false;
   try { dev = localStorage.getItem('zero.dev') || Math.random().toString(36).slice(2, 8); localStorage.setItem('zero.dev', dev); const old = JSON.parse(localStorage.getItem('zero.week') || 'null'); if (old) s = { ...s, ...old }; else { const t = playtime.get(); if (t.week === s.week) s.time = t.w; } } catch (e) { dev = dev || 'x'; }
   const keep = () => { kept = Date.now(); try { localStorage.setItem('zero.week', JSON.stringify(s)); } catch (e) {} };
-  function roll() { if (s.week !== playtime.monday()) { s = { uid: s.uid, ...zero() }; watchAgain(); } if (s.day !== playtime.today()) { s.day = playtime.today(); s.dayTime = 0; } }
+  function roll() { if (s.week !== playtime.monday()) { s = { uid: s.uid, reset: s.reset, ...zero() }; watchAgain(); } if (s.day !== playtime.today()) { s.day = playtime.today(); s.dayTime = 0; } }
   const doc = m => m.db.doc(`weeks/${s.week}/members/${m.uid}`);
   function add(o) { // 방금 늘어난 만큼 더함
     roll(); for (const k of ['cells', 'hard', 'mines', 'time']) s[k] += o[k] || 0; if (o.time) s.dayTime += o.time;
@@ -20,6 +20,7 @@ const rank = (() => {
     try {
       const [u, d] = await Promise.all([m.db.doc('users/' + m.uid).get(), (roll(), doc(m).get())]), was = d.exists ? d.data() : null;
       if (s.uid && s.uid !== m.uid) s = { uid: m.uid, ...zero() }; s.uid = m.uid; roll();
+      if (was && (was.reset || 0) > (s.reset || 0)) { s = { uid: m.uid, ...zero(), reset: was.reset }; playtime.reset(); } // 다른 기기에서 처음부터 다시 했음
       if (!was && s.week === FIRST) { const g = game.stats, [far, dir] = [[g.east, '동'], [g.west, '서'], [g.south, '남'], [g.north, '북']].sort((a, b) => b[0] - a[0])[0]; Object.assign(s, { cells: g.opened + g.mines, mines: g.mines, hard: g.hard, far, dir }); } // 앱이 나온 주: 랭킹이 생기기 전에 푼 것도 넣음
       name = u.exists && u.data().name || NAMES[await hash(m.email)] || (m.email || '').split('@')[0].slice(0, 8);
       others(was); joined = true; dirty = true; keep(); await push();
@@ -31,8 +32,12 @@ const rank = (() => {
     playtime.others({ week: s.week, w, day: playtime.today(), d: day });
   }
   async function push() {
-    const m = cloud.me(); if (!m || !joined || !dirty || s.uid !== m.uid) return; roll(); dirty = false; const { uid, week, ...mine } = s; mine.time = Math.round(mine.time); mine.dayTime = Math.round(mine.dayTime);
+    const m = cloud.me(); if (!m || !joined || !dirty || s.uid !== m.uid) return; roll(); dirty = false; const { uid, week, reset, ...mine } = s; mine.time = Math.round(mine.time); mine.dayTime = Math.round(mine.dayTime);
     try { await doc(m).set({ name, dev: { [dev]: mine }, at: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true }); } catch (e) { dirty = true; }
+  }
+  async function reset() { // 처음부터 다시: 내 다른 기기의 숫자까지 지움
+    s = { uid: s.uid, ...zero(), reset: Date.now() }; playtime.reset(); others(null); keep(); const m = cloud.me(); if (!m || !joined) return;
+    const { uid, week, reset: at, ...mine } = s; try { await doc(m).set({ name, reset: at, dev: { [dev]: mine }, at: firebase.firestore.FieldValue.serverTimestamp() }); } catch (e) { dirty = true; }
   }
   async function rename(v) {
     v = v.trim().slice(0, 8); const m = cloud.me(); if (!v || !m || !joined) return false;
@@ -48,5 +53,5 @@ const rank = (() => {
   function watchAgain() { if (onList) watch(onList); }
   const left = () => 7 - (new Date().getDay() + 6) % 7; // 이번 주가 며칠 남았는지 (일요일이면 1)
   setInterval(push, 60000); document.addEventListener('visibilitychange', () => { if (document.hidden) { keep(); push(); } }); addEventListener('pagehide', keep);
-  return { add, join, push, rename, watch, unwatch, watchAgain, left, get: () => ({ ...s, name, joined }) };
+  return { add, join, push, reset, rename, watch, unwatch, watchAgain, left, get: () => ({ ...s, name, joined }) };
 })();
