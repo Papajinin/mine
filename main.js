@@ -169,9 +169,13 @@ const HOLD = 250, SLOP = 9, PINCH = 1, PAN = .85; // 길게 누르는 시간(ms)
 const el = $('board'), fingers = new Map();
 let act = null, glide = 0;
 const spot = e => { const r = el.parentElement.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+let farAt = -1e9;
 function tapAt(p) {
   const c = board.cellAt(p.x, p.y);
   if (board.isMap()) { board.fly(c.x, c.y, ZHOME, () => { drawXY(); saveSoon(); }); return; } // 지도에서는 그곳으로 가기
+  if (game.state(c.x, c.y) === 0 && !game.reach(c.x, c.y)) { // 멀리 떨어진 칸은 안 열림: 땅을 이어서 넓혀야 함
+    if (performance.now() - farAt > 4000) { farAt = performance.now(); toast('열린 땅 옆부터 열 수 있어요'); } return;
+  }
   const was = { ...game.stats }; after(game.tap(c.x, c.y), was, c);
 }
 function flagAt(p) { if (board.isMap()) return; const c = board.cellAt(p.x, p.y), all = { ...game.stats }, was = all.mines; if (game.flag(c.x, c.y)) { grow(all, 900); if (mineGoal(game.stats.mines) > mineGoal(was)) toast(`찾은 지뢰 ${comma(mineGoal(game.stats.mines))}개`); board.flagged(c.x, c.y, game.state(c.x, c.y) === 2); if (sound.ready()) game.state(c.x, c.y) === 2 ? sound.play('flag', 0, .08) : sound.play('unflag'); board.draw(); saveSoon(); } }

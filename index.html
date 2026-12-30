@@ -9,13 +9,13 @@
   <meta name="apple-mobile-web-app-title" content="MINE">
   <meta name="theme-color" content="#050c16">
   <link rel="manifest" href="manifest.json">
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=10">
-  <link rel="icon" type="image/png" href="apple-touch-icon.png?v=10">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=11">
+  <link rel="icon" type="image/png" href="apple-touch-icon.png?v=11">
   <title>MINE</title>
   <script>
     try { if (localStorage.getItem('zero.theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch (e) {}
     // 새 버전 스스로 받기 (다른 앱과 같은 방식): 올릴 때마다 APP_VERSION과 version.txt를 같이 올린다
-    const APP_VERSION = 10;
+    const APP_VERSION = 11;
     if (location.protocol === 'https:') (function () {
       const t0 = Date.now(), key = 'zero.updated';
       fetch('version.txt?t=' + t0, { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(txt => {
@@ -26,7 +26,7 @@
       }).catch(() => {});
     })();
   </script>
-  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
   <div class="splash" id="splash" aria-hidden="true"><canvas id="splashArt"></canvas></div>
@@ -83,16 +83,16 @@
       <button id="arriveGo" type="button">계속하기</button>
     </div>
   </div>
-  <script src="engine.js?v=10"></script>
-  <script src="landmarks.js?v=10"></script>
-  <script src="board.js?v=10"></script>
-  <script src="skins.js?v=10"></script>
-  <script src="playtime.js?v=10"></script>
-  <script src="store.js?v=10"></script>
-  <script src="sound.js?v=10"></script>
-  <script src="cloud.js?v=10"></script>
-  <script src="rank.js?v=10"></script>
-  <script src="main.js?v=10"></script>
-  <script src="splash.js?v=10"></script>
+  <script src="engine.js?v=11"></script>
+  <script src="landmarks.js?v=11"></script>
+  <script src="board.js?v=11"></script>
+  <script src="skins.js?v=11"></script>
+  <script src="playtime.js?v=11"></script>
+  <script src="store.js?v=11"></script>
+  <script src="sound.js?v=11"></script>
+  <script src="cloud.js?v=11"></script>
+  <script src="rank.js?v=11"></script>
+  <script src="main.js?v=11"></script>
+  <script src="splash.js?v=11"></script>
 </body>
 </html>

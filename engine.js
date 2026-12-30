@@ -250,11 +250,15 @@ function createGame(seed) {
     }
     flood(x, y);
   }
+  // 내 땅에 맞닿은 칸인지: 둘레에 연 칸이나, 터진 지뢰나, 다 푼 구역의 지뢰가 있음 (뒤의 둘은 지뢰로 둘러싸여도 막히지 않게)
+  function reach(x, y) {
+    return AROUND.some(([a, b]) => { const s = state(x + a, y + b); return s === 1 || s === 3 || (s === 2 && (burst(x + a, y + b) || at(x + a, y + b).cleared)); });
+  }
   const done = () => { const e = events; events = []; return e; };
 
   return {
     seed, stats, chunks, dirty, chunk, isHard, goalAt, count, mine, state, first,
-    tryValue, surelySafe, surelyMine, touchesNumber, forcedGuess,
+    reach, tryValue, surelySafe, surelyMine, touchesNumber, forcedGuess,
     // 톡: 안 열린 칸이면 열고, 숫자면 (깃발을 다 꽂았을 때) 둘레를 한꺼번에 염
     tap(x, y) {
       const s = state(x, y);
