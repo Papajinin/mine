@@ -81,16 +81,17 @@ const mineGoal = n => n >= 1000 ? Math.floor(n / 1000) * 1000 : n >= 500 ? 500 :
 const hardGoal = n => n >= 10 ? Math.floor(n / 10) * 10 : n >= 5 ? 5 : n >= 1 ? 1 : 0;
 function after(events, was, at) { // 누른 뒤: 달라진 기록을 보고 축하. at = 누른 칸
   const now = game.stats, has = t => events.some(e => e.type === t), n = events.reduce((a, e) => a + (e.type === 'open' ? e.n : 0), 0);
-  if (has('boom')) sound.play('mine'); else if (has('cleared')) sound.play('clear'); else if (n && !has('goal')) sound.play('open', n);
-  if (has('goal')) sound.play('goal', 0, has('boom') || has('cleared') ? .8 : 0);
+  if (has('boom')) sound.play('mine'); else if (n && !has('goal')) sound.play('open', has('cleared') ? 1 : n);
+  if (has('cleared')) sound.play('clear', events.some(e => e.type === 'cleared' && e.hard) ? 1 : 0);
+  if (has('goal')) sound.play('goal', 0, has('cleared') ? 1.9 : has('boom') ? .8 : 0);
   const opened = [];
   for (const e of events) {
-    if (e.type === 'cleared') board.wave(e, at ? at.x : e.sx * 10 + 5, at ? at.y : e.sy * 10 + 5);
+    if (e.type === 'cleared') board.clear(e, at ? at.x : e.sx * 10 + 5, at ? at.y : e.sy * 10 + 5);
     if (e.type === 'open' && at) opened.push(...e.cells);
     if (e.type === 'boom') board.boom(e.x, e.y);
     if (e.type === 'goal') board.pole(e.x, e.y), toast(`(${e.x}, ${e.y}) 도착`);
   }
-  if (opened.length > 1 || opened.length && !has('cleared')) board.open(opened, at.x, at.y);
+  if (opened.length) board.open(opened, at.x, at.y);
   if (now.cleared !== was.cleared) {
     const a = was.cleared / SOCCER, b = now.cleared / SOCCER;
     if (a < 0.5 && b >= 0.5 && b < 1) toast('축구장 반 개');
@@ -98,14 +99,14 @@ function after(events, was, at) { // 누른 뒤: 달라진 기록을 보고 축�
     if (hardGoal(now.hard) > hardGoal(was.hard)) toast(`고난도 구역 ${hardGoal(now.hard)}개`);
     if (mineGoal(now.mines) > mineGoal(was.mines)) toast(`찾은 지뢰 ${comma(mineGoal(now.mines))}개`);
     LANDMARKS.forEach((l, i) => { if (was.cleared < l.need && now.cleared >= l.need) marksPassed.push(i); });
-    if (marksPassed.length) setTimeout(arrive, 900);
+    if (marksPassed.length) setTimeout(arrive, 1800);
   }
   drawHead(); board.draw(); saveSoon();
 }
 $('arriveGo').onclick = () => { $('arrive').hidden = true; arrive(); };
 
 // ---------- 손동작: 톡 열기, 꾹 깃발, 밀기, 두 손가락 확대·축소 ----------
-const HOLD = 250, SLOP = 9, PINCH = 1.2, PAN = 1; // 길게 누르는 시간(ms), 줌 속도, 미는 속도
+const HOLD = 250, SLOP = 9, PINCH = 1, PAN = .85; // 길게 누르는 시간(ms), 줌 속도, 미는 속도
 const el = $('board'), fingers = new Map();
 let act = null, glide = 0;
 const spot = e => { const r = el.parentElement.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
@@ -157,7 +158,7 @@ function up(e, cancel) {
   }
   if (a.kind === 'pan') {
     act = null; let v = performance.now() - a.t < 60 ? a.v : { x: 0, y: 0 }, t = performance.now();
-    const go = n => { const dt = Math.min(40, n - t); t = n; if (Math.hypot(v.x, v.y) < .02) { board.moving(false); saveSoon(); return; } board.pan(v.x * dt, v.y * dt); drawXY(); const k = Math.pow(.994, dt); v = { x: v.x * k, y: v.y * k }; glide = requestAnimationFrame(go); };
+    const go = n => { const dt = Math.min(40, n - t); t = n; if (Math.hypot(v.x, v.y) < .02) { board.moving(false); saveSoon(); return; } board.pan(v.x * dt, v.y * dt); drawXY(); const k = Math.pow(.993, dt); v = { x: v.x * k, y: v.y * k }; glide = requestAnimationFrame(go); };
     glide = requestAnimationFrame(go);
   }
   if (!fingers.size) { act = null; if (a.kind !== 'pan') board.moving(false); }
@@ -171,7 +172,7 @@ el.addEventListener('wheel', e => {
   const p = spot(e), d = Math.max(-120, Math.min(120, e.deltaMode ? e.deltaY * 30 : e.deltaY));
   const now = performance.now(); wheelTo = Math.max(ZMIN, Math.min(ZMAX, (now - wheelAt < 250 ? wheelTo : board.view.z) * Math.exp(-d * (e.ctrlKey ? .012 : .004)))); wheelAt = now;
   if (Math.abs(d) < 30) { board.zoomTo(wheelTo, p.x, p.y); drawXY(); wheel = setTimeout(saveSoon, 140); } // 트랙패드는 그대로, 마우스 휠은 한 칸씩 끊기므로 이어 줌
-  else board.settle(p.x, p.y, Math.log(wheelTo / board.view.z) / 130, () => { drawXY(); saveSoon(); });
+  else board.settle(p.x, p.y, Math.log(wheelTo / board.view.z) / 90, () => { drawXY(); saveSoon(); });
 }, { passive: false });
 ['gesturestart', 'dblclick'].forEach(n => document.addEventListener(n, e => e.preventDefault())); // 사파리 화면 확대 막기
 
