@@ -2,8 +2,8 @@
 @font-face { font-family: Px9; src: url(fonts/px9.woff2) format('woff2'); }
 @font-face { font-family: Px11; src: url(fonts/px11b.woff2) format('woff2'); }
 @font-face { font-family: Px14; src: url(fonts/px14.woff2) format('woff2'); }
-:root { --bg: #050c16; --t1: #0a1726; --t2: #1b3f63; --t3: #3d7db5; --t4: #6cc4ff; --lb: #6aa6d8; --tx: #e2f4ff; }
-:root[data-theme=light] { --bg: #dbe6ee; --t1: #c6d5e1; --t2: #93afc6; --t3: #3f6388; --t4: #0b2a4d; --lb: #2d4a6b; --tx: #06182e; }
+:root { --bg: #050c16; --t1: #0a1726; --t2: #1b3f63; --t3: #3d7db5; --t4: #6cc4ff; --lb: #6aa6d8; --tx: #e2f4ff; --red: #ff3b52; --red2: #b3263a; }
+:root[data-theme=light] { --bg: #dbe6ee; --t1: #c6d5e1; --t2: #93afc6; --t3: #3f6388; --t4: #0b2a4d; --lb: #2d4a6b; --tx: #06182e; --red: #c8102e; --red2: #8f0f24; }
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 html, body { height: 100%; overflow: hidden; background: var(--bg); overscroll-behavior: none; }
@@ -73,3 +73,14 @@ button:focus-visible { outline: 4px solid var(--t4); outline-offset: 2px; }
 .arrive button:active { background: var(--t3); }
 @media (max-width: 380px) { header { gap: 14px; padding-left: 14px; padding-right: 14px; } }
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+
+/* 시작 화면 */
+.splash { position: fixed; inset: 0; z-index: 9; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding-bottom: 40px; touch-action: none; }
+.splash b { font-size: 48px; line-height: 48px; letter-spacing: 4px; margin-right: -4px; animation: s-on .01s .85s both; }
+.s-house { animation: s-build .55s steps(17) .08s both; }
+.s-flag { animation: s-drop .16s steps(4) .68s both; }
+.splash.out { opacity: 0; pointer-events: none; transition: opacity .15s steps(3); }
+@keyframes s-build { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0); } }
+@keyframes s-drop { from { transform: translateY(-8px); opacity: 0; } 25% { opacity: 1; } to { transform: none; opacity: 1; } }
+@keyframes s-on { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .splash * { animation: none !important; } }

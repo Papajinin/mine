@@ -81,11 +81,14 @@ function after(events, was, at) { // 누른 뒤: 달라진 기록을 보고 축�
   const now = game.stats, has = t => events.some(e => e.type === t), n = events.reduce((a, e) => a + (e.type === 'open' ? e.n : 0), 0);
   if (has('boom')) sound.play('mine'); else if (has('cleared')) sound.play('clear'); else if (n && !has('goal')) sound.play('open', n);
   if (has('goal')) sound.play('goal', 0, has('boom') || has('cleared') ? .8 : 0);
+  const opened = [];
   for (const e of events) {
     if (e.type === 'cleared') board.wave(e, at ? at.x : e.sx * 10 + 5, at ? at.y : e.sy * 10 + 5);
+    if (e.type === 'open' && at) opened.push(...e.cells);
     if (e.type === 'boom') board.boom(e.x, e.y);
     if (e.type === 'goal') board.pole(e.x, e.y), toast(`(${e.x}, ${e.y}) 도착`);
   }
+  if (opened.length > 1 || opened.length && !has('cleared')) board.open(opened, at.x, at.y);
   if (now.cleared !== was.cleared) {
     const a = was.cleared / SOCCER, b = now.cleared / SOCCER;
     if (a < 0.5 && b >= 0.5 && b < 1) toast('축구장 반 개');
@@ -103,16 +106,16 @@ $('arriveGo').onclick = () => { $('arrive').hidden = true; arrive(); };
 const HOLD = 250, SLOP = 9, PINCH = 1.2; // 길게 누르는 시간(ms), 줌 속도
 const el = $('board'), fingers = new Map();
 let act = null, glide = 0;
-const spot = e => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+const spot = e => { const r = el.parentElement.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
 function tapAt(p) {
   const c = board.cellAt(p.x, p.y);
-  if (board.isMap()) { board.view.x = c.x; board.view.y = c.y; board.view.zi = 5; board.draw(); drawXY(); saveSoon(); return; } // 지도에서는 그곳으로 가기
+  if (board.isMap()) { board.fly(c.x, c.y, 5, () => { drawXY(); saveSoon(); }); return; } // 지도에서는 그곳으로 가기
   const was = { ...game.stats }; after(game.tap(c.x, c.y), was, c);
 }
-function flagAt(p) { if (board.isMap()) return; const c = board.cellAt(p.x, p.y); if (game.flag(c.x, c.y)) { if (sound.ready()) sound.play(game.state(c.x, c.y) === 2 ? 'flag' : 'unflag'); board.draw(); saveSoon(); } }
+function flagAt(p) { if (board.isMap()) return; const c = board.cellAt(p.x, p.y), was = game.stats.mines; if (game.flag(c.x, c.y)) { if (mineGoal(game.stats.mines) > mineGoal(was)) toast(`찾은 지뢰 ${comma(mineGoal(game.stats.mines))}개`); board.flagged(c.x, c.y, game.state(c.x, c.y) === 2); if (sound.ready()) sound.play(game.state(c.x, c.y) === 2 ? 'flag' : 'unflag'); board.draw(); saveSoon(); } }
 function endHold() { if (act) clearTimeout(act.timer); board.press(null); }
 el.addEventListener('pointerdown', e => {
-  if (!game) return; e.preventDefault(); cancelAnimationFrame(glide);
+  if (!game) return; e.preventDefault(); cancelAnimationFrame(glide); board.stop();
   try { el.setPointerCapture(e.pointerId); } catch (x) {}
   const p = spot(e); fingers.set(e.pointerId, p);
   if (fingers.size === 1) {
@@ -122,7 +125,7 @@ el.addEventListener('pointerdown', e => {
     act.timer = setTimeout(() => { if (act && act.kind === 'tap') { act.kind = 'done'; board.press(null); flagAt(p); } }, HOLD);
   } else if (fingers.size === 2) {
     endHold(); const [a, b] = [...fingers.values()];
-    act = { kind: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y) || 1, zi: board.view.zi, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+    act = { kind: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y) || 1, r: board.real(), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
   }
 });
 el.addEventListener('pointermove', e => {
@@ -131,9 +134,7 @@ el.addEventListener('pointermove', e => {
   if (act.kind === 'pinch' && fingers.size >= 2) {
     const [a, b] = [...fingers.values()], mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     board.pan(mid.x - act.mid.x, mid.y - act.mid.y); act.mid = mid;
-    const want = ZOOMS[act.zi] * Math.pow(Math.hypot(a.x - b.x, a.y - b.y) / act.d, PINCH); let best = 0;
-    ZOOMS.forEach((z, i) => { if (Math.abs(Math.log(z / want)) < Math.abs(Math.log(ZOOMS[best] / want))) best = i; });
-    board.setZoom(best, mid.x, mid.y); drawXY(); return;
+    board.zoomTo(act.r * Math.pow(Math.hypot(a.x - b.x, a.y - b.y) / act.d, PINCH), mid.x, mid.y); drawXY(); return;
   }
   if (act.kind === 'tap' && Math.hypot(p.x - act.p.x, p.y - act.p.y) > SLOP) { endHold(); act.kind = 'pan'; act.last = p; act.t = performance.now(); }
   if (act.kind === 'pan') {
@@ -145,7 +146,7 @@ function up(e, cancel) {
   if (!fingers.delete(e.pointerId) || !act) return;
   const a = act;
   if (a.kind === 'tap') { endHold(); act = null; if (!cancel) tapAt(a.p); return; }
-  if (a.kind === 'pinch') { act = { kind: 'done' }; saveSoon(); }
+  if (a.kind === 'pinch') { act = { kind: 'done' }; board.settle(a.mid.x, a.mid.y, () => { drawXY(); saveSoon(); }); }
   if (a.kind === 'pan') {
     act = null; let v = performance.now() - a.t < 60 ? a.v : { x: 0, y: 0 }, t = performance.now();
     const go = n => { const dt = Math.min(40, n - t); t = n; if (Math.hypot(v.x, v.y) < .03) { saveSoon(); return; } board.pan(v.x * dt, v.y * dt); drawXY(); const k = Math.pow(.994, dt); v = { x: v.x * k, y: v.y * k }; glide = requestAnimationFrame(go); };
@@ -156,14 +157,19 @@ function up(e, cancel) {
 el.addEventListener('pointerup', e => up(e, false));
 el.addEventListener('pointercancel', e => up(e, true));
 el.addEventListener('contextmenu', e => e.preventDefault());
-let wheel = 0;
-el.addEventListener('wheel', e => { e.preventDefault(); wheel += e.deltaY; if (Math.abs(wheel) > 60) { const p = spot(e); board.setZoom(board.view.zi + (wheel < 0 ? 1 : -1), p.x, p.y); wheel = 0; drawXY(); saveSoon(); } }, { passive: false });
+let wheel = 0; // 마우스 휠: 돌리는 만큼 이어서 커지고, 멈추면 또렷한 크기로
+el.addEventListener('wheel', e => {
+  if (!game) return; e.preventDefault(); clearTimeout(wheel); cancelAnimationFrame(glide); board.stop();
+  const p = spot(e), d = Math.max(-120, Math.min(120, e.deltaMode ? e.deltaY * 30 : e.deltaY));
+  board.zoomTo(board.real() * Math.exp(-d * (e.ctrlKey ? .012 : .004)), p.x, p.y); drawXY();
+  wheel = setTimeout(() => board.settle(p.x, p.y, () => { drawXY(); saveSoon(); }), 140);
+}, { passive: false });
 ['gesturestart', 'dblclick'].forEach(n => document.addEventListener(n, e => e.preventDefault())); // 사파리 화면 확대 막기
 
 // ---------- 아래 버튼 ----------
 $('homeBtn').innerHTML = bitSvg('home') + '<span>집</span>';
 $('recordBtn').innerHTML = bitSvg('cup') + '<span>기록</span>';
-$('homeBtn').onclick = () => { cancelAnimationFrame(glide); board.view.x = 0; board.view.y = 0; board.view.zi = 5; board.draw(); drawXY(); saveSoon(); };
+$('homeBtn').onclick = () => { cancelAnimationFrame(glide); board.stop(); board.view.x = 0; board.view.y = 0; board.view.zi = 5; board.draw(); drawXY(); saveSoon(); };
 $('themeBtn').onclick = () => applyTheme(theme === 'dark' ? 'light' : 'dark');
 function drawSound() { const on = sound.isOn(); $('soundBtn').innerHTML = bitSvg(on ? 'sound' : 'mute') + '<span>소리</span>'; $('soundBtn').setAttribute('aria-label', on ? '소리 끄기' : '소리 켜기'); $('soundBtn').classList.toggle('dim', !on); }
 $('soundBtn').onclick = () => { if (sound.toggle()) sound.play('flag'); drawSound(); };
@@ -210,7 +216,7 @@ async function begin() {
     game.recount();
     Object.assign(board.view, old.meta.view || {});
   } else {
-    game = createGame(crypto.getRandomValues(new Uint32Array(1))[0]);
+    game = createGame(goodSeed(() => crypto.getRandomValues(new Uint32Array(1))[0]));
     game.start(); if (store) saveNow();
   }
   board.resize(); drawHead();
@@ -222,3 +228,10 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { sav
 addEventListener('pagehide', saveNow);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 const ready = begin();
+
+// ---------- 시작 화면: 집이 지어지고 깃발이 꽂힘. 누르면 바로 넘어감 ----------
+(() => {
+  const s = $('splash'), end = () => ready.finally(() => { s.classList.add('out'); setTimeout(() => s.remove(), 160); });
+  const t = setTimeout(end, matchMedia('(prefers-reduced-motion: reduce)').matches ? 600 : 1350);
+  s.addEventListener('pointerdown', e => { e.preventDefault(); clearTimeout(t); end(); });
+})();

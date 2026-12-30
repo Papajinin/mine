@@ -5,8 +5,9 @@
 const PX = 2;                              // 도트 하나 = 화면 2px
 const ZOOMS = [1, 2, 4, 8, 12, 16, 24];
 const COLORS = {
-  dark: { bg: '#050c16', t1: '#0a1726', t2: '#1b3f63', t3: '#3d7db5', t4: '#6cc4ff', num: '#e6eef6', dim: '#5f7f9e', un: '#255a8c', uh: '#4a8cc4', flag: '#ff3b52', flagDim: '#a32f42', star: '#ffd23d', starDim: '#a88a2c', hardUn: '#5b5a3c', hardUh: '#8d8650' },
-  light: { bg: '#dbe6ee', t1: '#c6d5e1', t2: '#93afc6', t3: '#3f6388', t4: '#0b2a4d', num: '#0b1f38', dim: '#5a7086', un: '#7497b6', uh: '#9dbad1', flag: '#c8102e', flagDim: '#b4495a', star: '#8a5a00', starDim: '#a8854a', hardUn: '#b39c5e', hardUh: '#cdba84' }
+  // hid 안 연 칸, grid 그 칸 선, cell 연 칸, done 푼 구역, line 구역 선, hidHard 고난도의 안 연 칸
+  dark: { hid: '#070d16', grid: '#101b29', cell: '#17293e', done: '#0a1421', line: '#4a86ba', hidHard: '#17150d', bg: '#050c16', t1: '#0a1726', t2: '#1b3f63', t3: '#3d7db5', t4: '#6cc4ff', num: '#e6eef6', dim: '#5f7f9e', un: '#255a8c', uh: '#4a8cc4', flag: '#ff3b52', flagDim: '#a32f42', star: '#ffd23d', starDim: '#a88a2c', hardUn: '#5b5a3c', hardUh: '#8d8650' },
+  light: { hid: '#bccad6', grid: '#aebecb', cell: '#f7fbfe', done: '#ccd8e2', line: '#3f6388', hidHard: '#cfc6a4', bg: '#dbe6ee', t1: '#c6d5e1', t2: '#93afc6', t3: '#3f6388', t4: '#0b2a4d', num: '#0b1f38', dim: '#5a7086', un: '#7497b6', uh: '#9dbad1', flag: '#c8102e', flagDim: '#b4495a', star: '#8a5a00', starDim: '#a8854a', hardUn: '#b39c5e', hardUh: '#cdba84' }
 };
 const BITS = {
   n1: ['.##..', '###..', '.##..', '.##..', '.##..', '.##..', '.##..'],
@@ -52,7 +53,8 @@ const bitSvg = name => { // 버튼 그림
 function createBoard(canvas, getGame) {
   const g = canvas.getContext('2d');
   const view = { x: 0, y: 0, zi: 5 };      // 화면 한가운데의 칸 좌표, 확대 단계
-  let W = 0, H = 0, C = COLORS.dark, asked = false, press = null;
+  let W = 0, H = 0, W0 = 0, H0 = 0, scale = 1, anim = null; // W0: 보이는 크기, W: 그리는 크기(확대 중엔 더 넓게), scale: 확대 중에만 1이 아님
+  let C = COLORS.dark, asked = false, press = null;
   let fx = [], shake = 0;                  // 지금 보이는 효과들, 흔들림이 시작된 때
   const calm = matchMedia('(prefers-reduced-motion: reduce)'), WAVE = 620;
   const sprites = new Map(), minis = new Map();
@@ -77,9 +79,37 @@ function createBoard(canvas, getGame) {
 
   function resize() {
     const r = canvas.parentElement.getBoundingClientRect();
-    W = Math.ceil(r.width / PX); H = Math.ceil(r.height / PX);
-    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; canvas.style.width = W * PX + 'px'; canvas.style.height = H * PX + 'px'; }
-    draw();
+    W0 = Math.ceil(r.width / PX); H0 = Math.ceil(r.height / PX); draw();
+  }
+  function fit() {                         // 확대·축소 중에는 가장자리가 비지 않게 1.5배 넓게 그림
+    const m = scale === 1 ? 0 : .25, w = W0 + 2 * Math.ceil(W0 * m), h = H0 + 2 * Math.ceil(H0 * m), t = canvas.style;
+    if (W !== w || H !== h) { W = canvas.width = w; H = canvas.height = h; t.width = w * PX + 'px'; t.height = h * PX + 'px'; t.left = (W0 - w) / 2 * PX + 'px'; t.top = (H0 - h) / 2 * PX + 'px'; }
+    if (scale === 1) { t.transform = ''; return; }
+    const z = zoom(), a = W / 2 - (view.x + .5) * z, b = H / 2 + (view.y - .5) * z; // 도트에 맞추느라 밀린 만큼 되돌려 떨림을 없앰
+    t.transform = `translate(${(a - Math.round(a)) * PX * scale}px, ${(b - Math.round(b)) * PX * scale}px) scale(${scale})`;
+  }
+  // 크기를 r(한 칸의 도트 수, 소수도 됨)로. (px, py)는 제자리에 둠
+  const real = () => zoom() * scale;
+  function zoomTo(r, px, py) {
+    r = Math.max(ZOOMS[0], Math.min(ZOOMS[ZOOMS.length - 1], r));
+    const dx = px / PX - W0 / 2, dy = py / PX - H0 / 2, a = real(), off = i => Math.abs(Math.log(ZOOMS[i] / r));
+    view.x += dx / a - dx / r; view.y -= dy / a - dy / r;
+    let best = view.zi; ZOOMS.forEach((z, i) => { if (off(i) < off(best) - (best === view.zi ? .08 : 0)) best = i; });
+    view.zi = best; scale = r / ZOOMS[best]; draw();
+  }
+  function run(ms, step, end) {            // 부드럽게 움직이기. stop()하면 바로 끝으로
+    stop(); const t0 = performance.now(), me = anim = { finish() { anim = null; step(1); scale = 1; draw(); if (end) end(); } };
+    const go = () => { if (anim !== me) return; const t = (performance.now() - t0) / ms; if (t >= 1) { me.finish(); return; } step(1 - Math.pow(1 - t, 3)); requestAnimationFrame(go); };
+    if (calm.matches) me.finish(); else go();
+  }
+  function stop() { if (anim) anim.finish(); }
+  function settle(px, py, end) {           // 손을 떼면 가장 가까운 또렷한 크기로 스르륵
+    const a = real(); let i = 0; ZOOMS.forEach((z, k) => { if (Math.abs(Math.log(z / a)) < Math.abs(Math.log(ZOOMS[i] / a))) i = k; });
+    run(160, t => { zoomTo(a * Math.pow(ZOOMS[i] / a, t), px, py); if (t === 1) view.zi = i; }, end);
+  }
+  function fly(x, y, zi, end) {            // 지도에서 누른 곳으로 다가가기
+    const a = real(), dx = (x - view.x) * a, dy = (y - view.y) * a;
+    run(380, t => { zoomTo(a * Math.pow(ZOOMS[zi] / a, t), W0 / 2 * PX, H0 / 2 * PX); const r = real(); view.x = x - dx * (1 - t) / r; view.y = y - dy * (1 - t) / r; if (t === 1) { view.zi = zi; view.x = x; view.y = y; } }, end);
   }
   function setTheme(t) { C = COLORS[t]; sprites.clear(); minis.clear(); draw(); }
   function draw() { if (!asked) { asked = true; requestAnimationFrame(() => { asked = false; paint(); }); } }
@@ -87,7 +117,7 @@ function createBoard(canvas, getGame) {
   function cells(z) {
     const game = getGame(), k = z === 24 ? 2 : 1;
     const x0 = Math.floor(view.x - W / 2 / z - 1), x1 = Math.ceil(view.x + W / 2 / z + 1), y0 = Math.floor(view.y - H / 2 / z - 1), y1 = Math.ceil(view.y + H / 2 / z + 1);
-    const now = performance.now(), waves = fx.filter(f => f.kind === 'wave');
+    const now = performance.now(), waves = fx.filter(f => f.kind === 'wave'), opens = fx.filter(f => f.kind === 'open');
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const X = sx(x), Y = sy(y), s = game.state(x, y), c = game.chunk(Math.floor(x / 10), Math.floor(y / 10)), mx = X + z / 2, my = Y + z / 2;
       let done = c.cleared, st = s;
@@ -98,13 +128,17 @@ function createBoard(canvas, getGame) {
         if (!done && d < r) { box(X, Y, z - 1, z - 1, c.hard ? C.star : C.t4); front(s, x, y, z, k, mx, my); continue; }
         if (!done && f.auto.has(x + ',' + y)) st = 0;
       }
-      if (done) box(X, Y, z, z, C.t1);
+      let glow = 0;
+      if (!f && st === 1) for (const o of opens) { // 누른 칸부터 차례로 열리고, 막 열린 칸은 잠깐 빛남
+        const t = o.at.get(x + ',' + y); if (t === undefined) continue;
+        const e = now - o.t - t; if (e < 0) st = 0; else if (e < 170) glow = e < 60 ? 2 : 1;
+      }
+      if (done && st) box(X, Y, z, z, C.done); else if (st === 1 || st === 3) box(X, Y, z - 1, z - 1, glow ? (glow > 1 ? C.t4 : C.t3) : C.cell);
       if (st === 0 || (st === 2 && !done)) {
         if (st === 0) {
           const down = press && press.x === x && press.y === y;
-          box(X, Y, z - 1, z - 1, down ? C.t2 : c.hard ? C.hardUn : C.un);
-          if (!down) { box(X, Y, z - 1, 1, c.hard ? C.hardUh : C.uh); box(X, Y, 1, z - 1, c.hard ? C.hardUh : C.uh); }
-        } else { box(X, Y, z - 1, z - 1, C.t2); box(X + 1, Y + 1, z - 3, z - 3, C.bg); }
+          box(X, Y, z, z, C.grid); box(X, Y, z - 1, z - 1, down ? C.t2 : c.hard ? C.hidHard : C.hid);
+        } else { box(X, Y, z, z, C.grid); box(X, Y, z - 1, z - 1, c.hard ? C.hidHard : C.hid); }
       }
       if (x === 0 && y === 0 && st === 1) { z >= 16 ? put('home', C.t4, mx, my, k) : z >= 12 ? put('home', C.t4, mx, my) : box(X + 1, Y + 1, z - 3, z - 3, C.t4); continue; }
       const goal = game.goalAt(x, y);
@@ -112,9 +146,8 @@ function createBoard(canvas, getGame) {
       if (st === 2) z >= 16 ? put(z === 24 ? 'flagS' : 'flag', done ? C.flagDim : C.flag, mx, my, k) : z >= 12 ? put('flagS', done ? C.flagDim : C.flag, mx, my) : box(X + 2, Y + 2, 4, 4, done ? C.flagDim : C.flag);
       else if (st === 3) z >= 16 ? put(z === 24 ? 'mineS' : 'mine', done ? C.dim : C.t3, mx, my, k) : z >= 12 ? put('mineS', done ? C.dim : C.t3, mx, my) : box(X + 2, Y + 2, 4, 4, C.t3);
       else if (st === 1) {
-        const n = game.count(x, y), col = done ? C.dim : C.num;
+        const n = game.count(x, y), col = done ? C.dim : glow > 1 ? C.bg : C.num;
         if (n) put((z === 16 ? 'B' : z === 8 ? 's' : 'n') + n, col, mx, my, z === 24 ? 2 : 1);
-        else if (!done && z >= 12) box(X + (z >> 1), Y + (z >> 1), k, k, C.t2);
         if (goal && z >= 12) put('dia', C.t4, X + z - 4, Y + 4);
       }
     }
@@ -125,12 +158,19 @@ function createBoard(canvas, getGame) {
     else if (s === 3) put(z === 16 ? 'mine' : z >= 12 ? 'mineS' : 'dia', C.bg, mx, my, z === 24 ? 2 : 1);
     else { const n = getGame().count(x, y); if (n) put((z === 16 ? 'B' : z === 8 ? 's' : 'n') + n, C.bg, mx, my, z === 24 ? 2 : 1); }
   }
+  function ring(X, Y, r, p, c) { r = Math.round(r); X = Math.round(X); Y = Math.round(Y); box(X - r, Y - r, r * 2, p, c); box(X - r, Y + r - p, r * 2, p, c); box(X - r, Y - r, p, r * 2, c); box(X + r - p, Y - r, p, r * 2, c); }
   // 칸 위로 튀는 것들. 40ms마다 뚝뚝 끊겨 움직임
   function sparks(z) {
     const now = performance.now(), u = z / 16, rnd = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
     for (const f of fx) {
       const e = now - f.t, t = Math.floor(e / 40) * .04, X = sx(f.x) + z / 2, Y = sy(f.y) + z / 2; if (e < 0) continue;
-      if (f.kind === 'boom') {
+      if (f.kind === 'ring') {             // 손가락 밖으로 퍼지는 테두리 (깃발을 뺄 때는 안으로 모임)
+        const p = Math.min(1, Math.floor(e / 30) * 30 / 270), q = f.back ? 1 - p : p;
+        if (p < 1) ring(X, Y, z * (.6 + q * 1.9), Math.max(1, Math.round((q < .6 ? 3 : 2) * u)), C[f.color]);
+      } else if (f.kind === 'flag') {      // 깃발이 손가락 위로 크게 솟았다 내려와 꽂힘
+        const p = e < 60 ? e / 60 : e < 170 ? 1 : Math.max(0, 1 - (e - 170) / 110), n = Math.max(1, Math.round((1 + 2 * p) * u));
+        if (e < 280) put('flag', C.flag, X, Math.max((H - H0) / 2 + 5 * n + 2, Y - p * z * 2.3), n); // 맨 위에서도 안 잘리게
+      } else if (f.kind === 'boom') {
         if (e < 70) { box(X - z / 2, Y - z / 2, z - 1, z - 1, C.num); continue; }
         for (let i = 0; i < 18; i++) {
           const a = i / 18 * 6.283 + rnd(i, 1) * .3, v = 60 + rnd(i, 2) * 90, q = Math.max(1, Math.round((4 - i % 3) * u)); if (t > .3 + rnd(i, 3) * .3) continue;
@@ -152,8 +192,7 @@ function createBoard(canvas, getGame) {
   function lines(z) {
     const game = getGame();
     sectors(z, (i, j, X, Y, w) => {
-      g.fillStyle = C.t3;
-      for (let a = 0; a < w; a += 4) { if (Y > -2 && Y < H + 2) g.fillRect(X + a, Y - 1, 2, 1); if (X > -2 && X < W + 2) g.fillRect(X - 1, Y + a, 1, 2); }
+      box(X - 1, Y - 1, w, 1, C.line); box(X - 1, Y - 1, 1, w, C.line);
     });
     sectors(z, (i, j, X, Y, w) => {        // 고난도 구역: 굵은 노란 테두리와 별
       if (!game.isHard(i, j)) return;
@@ -206,7 +245,8 @@ function createBoard(canvas, getGame) {
     box(hx - 7, hy - 7, 15, 14, C.bg); put('home', C.t4, hx + .5, hy + .5);
   }
   function paint() {
-    if (!W || !getGame()) return;
+    if (!W0 || !getGame()) return;
+    fit();
     box(0, 0, W, H, C.bg);
     const z = zoom(), now = performance.now();
     fx = fx.filter(f => now - f.t < f.len);
@@ -218,7 +258,7 @@ function createBoard(canvas, getGame) {
   }
   const add = f => { if (!calm.matches) { fx.push({ t: performance.now(), ...f }); draw(); } };
   return {
-    view, draw, resize, setTheme, zoom,
+    view, draw, resize, setTheme, zoom, real, zoomTo, settle, fly, stop,
     isMap: () => zoom() <= 4,
     press(p) { press = p; draw(); },
     // 구역을 다 풂: (x, y)에 가장 가까운 칸부터 물결
@@ -229,14 +269,21 @@ function createBoard(canvas, getGame) {
     },
     boom(x, y) { if (!calm.matches) shake = performance.now(); add({ kind: 'boom', x, y, len: 640 }); },
     pole(x, y) { add({ kind: 'pole', x, y, len: 2100 }); },
-    effects: () => fx.length,
+    // 새로 열린 칸들: (x, y)에서 가까운 칸부터
+    open(cells, x, y) {
+      if (cells.length === 1) { add({ kind: 'ring', x, y, color: 't4', len: 270 }); add({ kind: 'open', at: new Map([[cells[0].join(), 0]]), len: 200 }); return; }
+      const far = Math.max(1, ...cells.map(([a, b]) => Math.hypot(a - x, b - y))), all = Math.min(cells.length, 10) * 36;
+      add({ kind: 'open', at: new Map(cells.map(([a, b]) => [a + ',' + b, Math.hypot(a - x, b - y) / far * all])), len: all + 200 });
+    },
+    flagged(x, y, on) { add({ kind: 'ring', x, y, color: on ? 'flag' : 'flagDim', back: !on, len: 270 }); if (on) add({ kind: 'flag', x, y, len: 280 }); },
+    effects: kind => kind ? fx.filter(f => f.kind === kind).length : fx.length,
     // 화면 위치(px) → 칸
-    cellAt(px, py) { const z = zoom(); return { x: Math.floor(view.x + 0.5 + (px / PX - W / 2) / z), y: Math.ceil(view.y - 0.5 - (py / PX - H / 2) / z) }; },
-    pan(dx, dy) { const z = zoom() * PX; view.x -= dx / z; view.y += dy / z; draw(); },
-    // 손가락이 있는 곳을 기준으로 확대·축소
+    cellAt(px, py) { const z = real(); return { x: Math.floor(view.x + 0.5 + (px / PX - W0 / 2) / z), y: Math.ceil(view.y - 0.5 - (py / PX - H0 / 2) / z) }; },
+    pan(dx, dy) { const z = real() * PX; view.x -= dx / z; view.y += dy / z; draw(); },
+    // 정해진 크기로 바로 바꾸기
     setZoom(zi, px, py) {
-      zi = Math.max(0, Math.min(ZOOMS.length - 1, zi)); if (zi === view.zi) return false;
-      const dx = (px == null ? 0 : px / PX - W / 2), dy = (py == null ? 0 : py / PX - H / 2), a = zoom(), b = ZOOMS[zi];
+      stop(); zi = Math.max(0, Math.min(ZOOMS.length - 1, zi)); if (zi === view.zi) return false;
+      const dx = (px == null ? 0 : px / PX - W0 / 2), dy = (py == null ? 0 : py / PX - H0 / 2), a = zoom(), b = ZOOMS[zi];
       view.x += dx / a - dx / b; view.y -= dy / a - dy / b; view.zi = zi; draw(); return true;
     }
   };

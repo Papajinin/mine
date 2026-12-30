@@ -55,7 +55,7 @@ function createGame(seed) {
     const k = ckey(sx, sy);
     let c = chunks.get(k);
     if (c) return c;
-    c = { sx, sy, hard: isHard(sx, sy), cleared: false, m: new Uint8Array(S * S), s: new Uint8Array(S * S), rev: 0 };
+    c = { sx, sy, hard: isHard(sx, sy), cleared: false, m: new Uint8Array(S * S), s: new Uint8Array(S * S), k: new Uint8Array(S * S), rev: 0 };
     const p = c.hard ? RULES.hardMine : RULES.mine;
     for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
       const x = sx * S + i, y = sy * S + j;
@@ -67,6 +67,7 @@ function createGame(seed) {
   const at = (x, y) => chunk(div(x), div(y));
   const mine = (x, y) => at(x, y).m[idx(x, y)];
   const state = (x, y) => at(x, y).s[idx(x, y)];
+  const burst = (x, y) => at(x, y).k[idx(x, y)]; // 터진 뒤 깃발로 바꾼 칸 (지뢰인 걸 이미 봄)
   function setState(x, y, v) { const c = at(x, y); c.s[idx(x, y)] = v; c.rev++; dirty.add(c); }
 
   const AROUND = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
@@ -100,7 +101,7 @@ function createGame(seed) {
       for (const [a, b] of AROUND) {
         const x = nx + a, y = ny + b, s = state(x, y);
         if (s === 1) continue;
-        if (s === 3) { fixed++; continue; }
+        if (s === 3 || burst(x, y)) { fixed++; continue; }
         const k = known(x, y);
         if (k >= 0) { fixed += k; continue; }
         const p = pins.get(pkey(x, y));
@@ -159,7 +160,7 @@ function createGame(seed) {
   }
   const surelySafe = (x, y) => !mine(x, y) && tryValue(x, y, 1) === null;
   const surelyMine = (x, y) => !!mine(x, y) && tryValue(x, y, 0) === null;
-  const closed = (x, y) => { const s = state(x, y); return s === 0 || s === 2; };
+  const closed = (x, y) => { const s = state(x, y); return s === 0 || (s === 2 && !burst(x, y)); };
   const touchesNumber = (x, y) => AROUND.some(([a, b]) => state(x + a, y + b) === 1);
 
   // 지뢰인 칸을 눌렀을 때: 정말 찍을 수밖에 없는 자리였으면 바꿀 칸 목록, 아니면 null(터짐)
@@ -219,12 +220,12 @@ function createGame(seed) {
     events.push({ type: 'cleared', sx: c.sx, sy: c.sy, hard: c.hard, auto });
   }
   function flood(x0, y0) {
-    const todo = [[x0, y0]], touched = new Set(); let n = 0;
+    const todo = [[x0, y0]], touched = new Set(), cells = [];
     while (todo.length) {
       const [x, y] = todo.pop();
       const s = state(x, y);
       if (s === 1 || s === 3 || mine(x, y)) continue;
-      setState(x, y, 1); n++;
+      setState(x, y, 1); cells.push([x, y]);
       touched.add(at(x, y));
       stats.east = Math.max(stats.east, x); stats.west = Math.max(stats.west, -x);
       stats.north = Math.max(stats.north, y); stats.south = Math.max(stats.south, -y);
@@ -233,7 +234,7 @@ function createGame(seed) {
       for (const [a, b] of AROUND) { const c = at(x + a, y + b); if (!c.saved) dirty.add(c); }
       if (count(x, y) === 0) for (const [a, b] of AROUND) if (state(x + a, y + b) !== 1) todo.push([x + a, y + b]);
     }
-    if (n) events.push({ type: 'open', n });
+    if (cells.length) events.push({ type: 'open', n: cells.length, cells });
     touched.forEach(checkCleared);
   }
   function reveal(x, y) {
@@ -269,24 +270,26 @@ function createGame(seed) {
       }
       return done();
     },
-    // 꾹: 깃발 꽂기·빼기
+    // 꾹: 깃발 꽂기·빼기. 터진 지뢰는 깃발로 바뀜 (진짜 지뢰라서 다시 빼지는 않음)
     flag(x, y) {
       const s = state(x, y), c = at(x, y);
+      if (s === 3) { c.k[idx(x, y)] = 1; setState(x, y, 2); if (c.cleared) stats.mines++; return true; }
+      if (burst(x, y)) return false;
       if (c.cleared || (s !== 0 && s !== 2)) return false;
       setState(x, y, s === 0 ? 2 : 0);
       return true;
     },
     start() { flood(0, 0); return done(); },
-    // 저장: 칸마다 1바이트 (상태 + 지뢰면 4), 맨 끝 1바이트는 다 푼 구역 표시
+    // 저장: 칸마다 1바이트 (상태 + 지뢰면 4 + 터졌던 지뢰의 깃발이면 8), 맨 끝 1바이트는 다 푼 구역 표시
     pack(c) {
       const d = new Uint8Array(S * S + 1);
-      for (let i = 0; i < S * S; i++) d[i] = c.s[i] | (c.m[i] << 2);
+      for (let i = 0; i < S * S; i++) d[i] = c.s[i] | (c.m[i] << 2) | (c.k[i] << 3);
       d[S * S] = (c.cleared ? 1 : 0) | (c.hard ? 2 : 0);
       return d;
     },
     unpack(sx, sy, d) {
-      const c = { sx, sy, hard: !!(d[S * S] & 2), cleared: !!(d[S * S] & 1), m: new Uint8Array(S * S), s: new Uint8Array(S * S), rev: 0, saved: true };
-      for (let i = 0; i < S * S; i++) { c.s[i] = d[i] & 3; c.m[i] = d[i] >> 2 & 1; }
+      const c = { sx, sy, hard: !!(d[S * S] & 2), cleared: !!(d[S * S] & 1), m: new Uint8Array(S * S), s: new Uint8Array(S * S), k: new Uint8Array(S * S), rev: 0, saved: true };
+      for (let i = 0; i < S * S; i++) { c.s[i] = d[i] & 3; c.m[i] = d[i] >> 2 & 1; c.k[i] = d[i] >> 3 & 1; }
       chunks.set(ckey(sx, sy), c);
       return c;
     },
@@ -305,4 +308,35 @@ function createGame(seed) {
       }
     }
   };
+}
+
+// 시작하기 좋은 판 고르기: 처음에 넓게 열리고, 찍지 않고 생각만으로 한참 풀 수 있는 판
+const START = { open: 30, solve: 150, tries: 400 };
+function openCells(game) {
+  const L = [];
+  for (const c of game.chunks.values()) for (let i = 0; i < 100; i++) if (c.s[i] === 1) L.push([c.sx * 10 + i % 10, c.sy * 10 + Math.floor(i / 10)]);
+  return L;
+}
+function solveFrom(game, want) { // 확실히 안전한 칸만 열어 가며 몇 칸까지 가는지
+  for (;;) {
+    const L = openCells(game); if (L.length >= want) return L.length;
+    let moved = false; const tried = new Set();
+    for (const [x, y] of L) for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) {
+      const X = x + a, Y = y + b, k = X + ',' + Y;
+      if (tried.has(k) || game.state(X, Y) !== 0) continue;
+      tried.add(k); if (game.surelySafe(X, Y)) { game.tap(X, Y); moved = true; }
+    }
+    if (!moved) return L.length;
+  }
+}
+function goodSeed(next) { // next(): 새 숫자 하나
+  let best = 0, far = -1;
+  for (let i = 0; i < START.tries; i++) {
+    const seed = next(), g = createGame(seed); g.start();
+    if (openCells(g).length < START.open) continue;
+    const n = solveFrom(g, START.solve);
+    if (n > far) { far = n; best = seed; }
+    if (n >= START.solve) break;
+  }
+  return best;
 }
