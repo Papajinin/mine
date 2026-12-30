@@ -61,7 +61,7 @@ const cloud = (() => {
         if (keep) { adopt(); await claim(); } else await take(saved, my);
       }
       if (my !== turn) return;
-      listen(my); say('on'); if (pending.size) soon(500);
+      listen(my); say('on'); h.on(); if (pending.size) soon(500);
     } catch (e) { if (my !== turn) return; console.warn(e); say('offline'); again = setTimeout(link, 20000); }
   }
   const owner = at => { sync = { uid: user.uid, at }; pending = new Set(); return meta(); };
@@ -110,6 +110,7 @@ const cloud = (() => {
   addEventListener('online', () => { if (state === 'offline') { if (user) { leave(); link(); } else load(); } });
   document.addEventListener('visibilitychange', () => { if (document.hidden) push(); });
   return {
+    me: () => user && stops.length ? { uid: user.uid, email: user.email, db } : null,
     start, login, logout, meta, push,
     changed(list) { if (!sync.uid || !list.length) return; list.forEach(c => pending.add(key(c))); soon(); },
     info: () => ({ state, email: user ? user.email : '', left: pending.size, pushing })

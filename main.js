@@ -40,6 +40,7 @@ async function swapGame(next, view, sync) { // 다른 땅으로 바꿈
   drawHead(); board.draw();
 }
 const cloudHooks = {
+  on() { rank.join().then(() => { drawCloud(); rank.watchAgain(); }); },
   game: () => game, save: saveNow, draw: () => drawCloud(), view: () => ({ view: gameMeta().view }),
   fresh(sync) { const g = createGame(goodSeed(newSeed)); g.start(); return swapGame(g, null, sync); },
   swap(seed, list, view, sync) { const g = createGame(seed); list.forEach(([x, y, d]) => g.unpack(x, y, d)); g.recount(); return swapGame(g, view, sync); },
@@ -124,6 +125,7 @@ const mineGoal = n => n >= 1000 ? Math.floor(n / 1000) * 1000 : n >= 500 ? 500 :
 const hardGoal = n => n >= 10 ? Math.floor(n / 10) * 10 : n >= 5 ? 5 : n >= 1 ? 1 : 0;
 function grow(was, delay) { // 넓이가 늘었으면: 경기장, 축구장, 명소
   const p = land(was), q = land(game.stats); if (q <= p) return;
+  rank.add({ cells: Math.round((q - p) * 100), mines: game.stats.mines - was.mines, hard: game.stats.hard - was.hard });
   const a = p / SOCCER, b = q / SOCCER, court = COURTS.filter(c => c.name !== '축구장' && p * 100 < c.need && q * 100 >= c.need).pop(), more = Math.floor(b + 1e-9) > Math.floor(a + 1e-9);
   if (court && !more) toast(`${court.name} 하나만큼 풀었어요`);
   if (a < 0.5 && b >= 0.5 && b < 1) toast('축구장 반 개');
@@ -140,6 +142,7 @@ function after(events, was, at) { // 누른 뒤: 달라진 기록을 보고 축�
   if (has('cleared')) sound.play('clear', cleared.some(e => e.hard) ? 1 : 0, wait / 1000);
   if (has('goal')) sound.play('goal', 0, has('cleared') ? 1.9 + wait / 1000 : has('boom') ? .8 : 0);
   const opened = [];
+  let far = 0, dir = ''; for (const e of events) if (e.type === 'open') for (const [x, y] of e.cells) for (const [v, n] of [[x, '동'], [-x, '서'], [-y, '남'], [y, '북']]) if (v > far) { far = v; dir = n; } if (far) rank.add({ far, dir });
   for (const e of events) {
     if (e.type === 'cleared') board.clear(e, at ? at.x : e.sx * 10 + 5, at ? at.y : e.sy * 10 + 5, wait);
     if (e.type === 'open' && at) opened.push(...e.cells);
@@ -235,7 +238,7 @@ $('recordBtn').innerHTML = bitSvg('cup') + '<span>기록</span>';
 $('homeBtn').onclick = () => { dropTour(); cancelAnimationFrame(glide); board.stop(); board.fly(0, 0, ZHOME, () => { drawXY(); saveSoon(); }); };
 ['pointerdown', 'pointerup', 'click'].forEach(n => document.addEventListener(n, () => sound.wake(), true));
 $('recordBtn').onclick = openRecord;
-$('recordClose').onclick = () => { $('record').hidden = true; };
+$('recordClose').onclick = () => { $('record').hidden = true; rank.unwatch(); };
 
 // ---------- 설정 화면: 스킨, 낮·밤, 소리 ----------
 $('setBtn').innerHTML = bitSvg('gear') + '<span>설정</span>';
@@ -245,9 +248,11 @@ $('skins').innerHTML = Object.keys(SKINS).map(k => `<button type="button" role="
 const pick = (id, f) => $(id).querySelectorAll('button').forEach(b => { b.onclick = () => { f(b.dataset.v); drawSettings(); }; });
 pick('skins', v => applyTheme(theme, v)); pick('segTheme', v => applyTheme(v)); pick('segSound', v => { if ((v === 'on') !== sound.isOn() && sound.toggle()) sound.play('flag'); });
 $('gBtn').onclick = () => cloud.info().state === 'on' || cloud.info().email ? cloud.logout() : cloud.login();
+$('nameBox').onsubmit = async e => { e.preventDefault(); $('nameIn').blur(); $('nameMsg').textContent = await rank.rename($('nameIn').value) ? '바꿨어요' : '바꾸지 못했어요'; drawCloud(); setTimeout(() => { $('nameMsg').textContent = '랭킹에 이 이름으로 보여요'; }, 2500); };
 function drawCloud() {
   const c = cloud.info(), inside = !!c.email;
   $('gBtn').textContent = inside ? '로그아웃' : c.state === 'load' ? '연결하는 중' : '구글 로그인'; $('gBtn').disabled = !inside && c.state === 'load';
+  $('nameBox').hidden = !inside || !rank.get().joined; if (document.activeElement !== $('nameIn')) $('nameIn').value = rank.get().name;
   $('gWho').textContent = c.email; $('gWho').hidden = !inside;
   $('gMsg').textContent = inside ? (c.state === 'offline' ? '인터넷이 연결되면 저장해요' : c.state === 'sync' ? '땅을 맞추는 중이에요' : c.left ? '저장하는 중이에요' : '모두 저장됐어요')
     : { denied: '우리 가족 계정이 아니에요', fail: '로그인하지 못했어요. 다시 해 주세요', offline: '인터넷 연결을 확인해 주세요' }[c.state] || '로그인하면 폰을 바꿔도 땅이 그대로예요';
@@ -271,6 +276,7 @@ function openRecord() {
   const s = game.stats, n = land(s), i = nextMark(n), got = LANDMARKS.filter(l => l.need <= n).length;
   const row = (a, b) => `<div class="row"><span>${a}</span><em></em><b>${b}</b></div>`;
   $('recordBody').innerHTML = `
+    <section id="family"></section>
     <div class="big"><b>${soccer(n).toFixed(1)}</b><span>축구장</span></div>
     <canvas id="pitch" width="160" height="62"></canvas>
     ${row('연 타일', comma(s.opened))}${row('클리어한 구역', comma(s.cleared))}${row('찾은 지뢰', comma(s.mines))}${row('고난도 구역', comma(s.hard))}
@@ -283,7 +289,15 @@ function openRecord() {
     <div class="marks">${LANDMARKS.map((l, k) => k < got ? `<div class="got"><canvas width="44" height="32" data-art="${k}"></canvas><span>${l.name}</span></div>` : '<div><i>?</i></div>').join('')}</div>`;
   const f = n / SOCCER; paintPitch($('pitch'), f - Math.floor(f));
   document.querySelectorAll('[data-art]').forEach(c => paintArt(c.getContext('2d'), +c.dataset.art, COLORS[theme].t4, COLORS[theme].bg));
-  $('record').hidden = false; $('recordBody').scrollTop = 0;
+  $('record').hidden = false; $('recordBody').scrollTop = 0; drawFamily(); rank.watch(drawFamily);
+}
+const safe = t => t.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+function drawFamily(list) { // 이번 주 가족 랭킹. undefined 받는 중, null 못 봄
+  const d = rank.left(), c = cloud.info(), head = `<h2 class="first">우리 가족 이번 주<span>${d === 1 ? '오늘까지' : `${d}일 남음`}</span></h2>`;
+  if (!list || !list.length) { $('family').innerHTML = head + `<p>${!c.email ? '설정에서 구글 로그인을 하면 보여요' : list === null && c.state === 'offline' ? '인터넷이 연결되면 보여요' : list && !list.length ? '아직 아무도 안 했어요' : '불러오는 중이에요'}</p>`; return; }
+  const top = Math.max(1, list[0].cells), king = (label, k, f) => { const t = [...list].sort((a, b) => b[k] - a[k])[0]; return t[k] ? `<div class="row"><span>${label}</span><em></em><span class="who">${safe(t.name)}</span><b>${f(t)}</b></div>` : ''; };
+  $('family').innerHTML = head + list.map((t, i) => `<div class="man${t.id === (cloud.me() || {}).uid ? ' me' : ''}"><b>${i + 1}</b><div><p><span>${safe(t.name)}</span><span>${comma(t.cells)}칸</span><i>${playtime.long(t.time)}</i></p><div class="gauge"><i style="width:${Math.max(2, t.cells / top * 100)}%"></i></div></div></div>`).join('')
+    + king('고난도 왕', 'hard', t => `${t.hard}개`) + king('탐험 왕', 'far', t => `${t.dir} ${comma(t.far)}`) + king('지뢰 왕', 'mines', t => `${comma(t.mines)}개`);
 }
 
 // ---------- 시작 ----------
@@ -302,7 +316,7 @@ async function begin() {
     game = createGame(goodSeed(newSeed));
     game.start(); if (store) saveNow();
   }
-  playtime.start(toast); board.resize(); drawHead();
+  playtime.start(toast, time => rank.add({ time })); board.resize(); drawHead();
   if (broken) warn(); else setTimeout(() => cloud.start(cloudHooks, old && old.meta), 600);
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 }

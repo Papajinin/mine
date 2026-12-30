@@ -96,6 +96,21 @@ button:focus-visible { outline: 4px solid var(--t4); outline-offset: 2px; }
 .record .who { color: var(--t4); overflow-wrap: anywhere; margin-bottom: 4px; }
 #choose button { width: 100%; margin-top: 10px; } #choose b { color: var(--bg); font-size: 24px; margin-left: 6px; } #choose p { margin-bottom: 6px; }
 
+/* 가족 랭킹 */
+#family { margin-bottom: 18px; padding-bottom: 6px; border-bottom: 2px solid var(--t2); }
+.man { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.man > b { font-size: 36px; line-height: 40px; width: 26px; text-align: center; }
+.man > div { flex: 1; min-width: 0; }
+.man p { display: flex; gap: 10px; margin: 0 0 6px; white-space: nowrap; }
+.man p span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.man p i { font-style: normal; color: var(--lb); min-width: 88px; text-align: right; }
+.man.me p span:first-child { color: var(--t4); }
+.gauge { height: 12px; background: var(--t1); } .gauge i { display: block; height: 100%; background: var(--t3); } .man.me .gauge i { background: var(--t4); }
+.row .who { color: var(--t4); margin: 0 10px 0 0; }
+#nameBox { margin-bottom: 18px; border-bottom: 2px solid var(--t2); padding-bottom: 6px; }
+.name { display: flex; gap: 10px; } .name input { flex: 1; min-width: 0; font: inherit; color: var(--tx); background: var(--t1); border: 4px solid var(--t2); border-radius: 0; padding: 0 12px; height: 52px; -webkit-user-select: text; user-select: text; outline: none; } .name input:focus { border-color: var(--t4); }
+.name button { border: 4px solid var(--t4); color: var(--t4); padding: 0 18px; }
+
 /* 시작 화면 */
 .splash { position: fixed; inset: 0; z-index: 9; background: var(--bg); touch-action: none; }
 .splash canvas { width: 100%; height: 100%; }
