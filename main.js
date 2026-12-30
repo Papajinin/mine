@@ -34,7 +34,7 @@ function gameMeta(sync = cloud.meta()) { const at = tour || board.view; return {
 // 로그인했을 때 cloud.js가 부르는 것들
 async function swapGame(next, view, sync) { // 다른 땅으로 바꿈
   clearTimeout(saveTimer); if (saving) await saving; dropTour(); board.stop(); marksPassed.length = 0;
-  game = next; game.dirty.clear(); Object.assign(board.view, { x: 0, y: 0, z: ZHOME }, view);
+  dropTour(); game = next; game.dirty.clear(); Object.assign(board.view, { x: 0, y: 0, z: ZHOME }, view);
   const L = [...game.chunks.values()].filter(c => c.rev || c.saved); L.forEach(c => { c.saved = true; });
   if (store) await store.replace(gameMeta(sync), L.map(c => [c.sx, c.sy, game.pack(c)]));
   drawHead(); board.draw();
@@ -89,23 +89,35 @@ function nextToast() {
   setTimeout(() => { el.classList.remove('show'); setTimeout(nextToast, 200); }, 1900);
 }
 // 푼 구역이 화면에 다 안 보이면: 물러나서 효과를 다 보여 주고 하던 자리로 돌아옴 (고른 과정은 plan/zoom-clear-preview.html)
-const AWAY = 380, SHOW = 1720; // 물러나는 시간, 효과를 보는 시간(ms). 고난도는 별 때문에 조금 더
+const AWAY = 380, SHOW = 1720, STARRY = 1380; // 물러나는 시간, 효과를 보는 시간(ms). 고난도는 큰 별 때문에 더
 let tour = null;               // { x, y, z: 돌아갈 곳, timer, back: 돌아오는 중 }
 function showSectors(list) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
   const r = $('board').parentElement.getBoundingClientRect(), v = board.view, a = r.width / 2 / v.z + .6, b = r.height / 2 / v.z + .6;
   const X = list.map(e => e.sx * 10), Y = list.map(e => e.sy * 10), x0 = Math.min(...X) - .5, x1 = Math.max(...X) + 9.5, y0 = Math.min(...Y) - .5, y1 = Math.max(...Y) + 9.5;
   if (x0 >= v.x - a && x1 <= v.x + a && y0 >= v.y - b && y1 <= v.y + b) return false; // 이미 다 보임
-  dropTour(); tour = { x: v.x, y: v.y, z: v.z, back: false };
+  dropTour(); tour = { x: v.x, y: v.y, z: v.z, back: false, timers: [] };
   board.fly((x0 + x1) / 2, (y0 + y1) / 2, Math.max(15, Math.min(v.z, r.width / (x1 - x0 + 1.3), r.height / (y1 - y0 + 1.3))));
-  tour.timer = setTimeout(comeBack, AWAY + SHOW + (list.some(e => e.hard) ? 360 : 0));
+  tour.timers.push(setTimeout(comeBack, AWAY + SHOW + (list.some(e => e.hard) ? STARRY : 0)));
   return true;
 }
 function comeBack() {
-  const h = tour; if (!h || h.back) return; h.back = true; clearTimeout(h.timer);
-  board.fly(h.x, h.y, h.z, () => { if (tour !== h) return; tour = null; Object.assign(board.view, { x: h.x, y: h.y, z: h.z }); board.draw(); drawXY(); saveSoon(); });
+  const h = tour; if (!h || h.back) return; h.back = true; h.timers.forEach(clearTimeout); clearTimeout(tripTimer); board.dropRoad();
+  board.fly(h.x, h.y, h.z, () => { if (tour !== h) return; tour = null; Object.assign(board.view, { x: h.x, y: h.y, z: h.z }); board.draw(); drawXY(); saveSoon(); }, true);
 }
-function dropTour() { if (tour) { clearTimeout(tour.timer); tour = null; } }
+function dropTour() { clearTimeout(tripTimer); if (tour) { tour.timers.forEach(clearTimeout); tour = null; board.dropRoad(); } }
+// 100칸마다 도착: 물러나서 집에서 온 길을 보여 주고, 돌아와 큰 깃발을 박은 뒤 하던 자리로 (고른 과정은 plan/goal-preview.html)
+let tripTimer = 0;
+function trip(e, delay) { clearTimeout(tripTimer); tripTimer = setTimeout(() => {
+  if (fingers.size || tour) return trip(e, 250); // 손을 대고 있으면 뗄 때까지 기다림
+  const r = $('board').parentElement.getBoundingClientRect(), v = board.view, dx = Math.sign(e.x), dy = Math.sign(e.y), n = Math.min(e.d, SPAN), at = [e.x - dx * n / 2, e.y - dy * n / 2];
+  tour = { x: v.x, y: v.y, z: v.z, back: false, timers: [] }; const me = tour, later = (ms, f) => me.timers.push(setTimeout(f, ms));
+  cancelAnimationFrame(glide); board.moving(false); board.road(e.x, e.y, e.d); board.fly(...at, Math.max(ZMIN, ((dx ? r.width : r.height) - 44) / (n + 3)), null, true);
+  later(ROAD.start, () => sound.play('road'));
+  later(ROAD.back, () => board.fly(e.x, e.y, 32, null, true));
+  later(ROAD.hit, () => { sound.play('slam'); toast(`(${e.x}, ${e.y}) 도착`); });
+  later(ROAD.fade + 200, comeBack);
+}, delay); }
 const marksPassed = []; // 도착 화면을 기다리는 명소
 function arrive() {
   if (!marksPassed.length || !$('arrive').hidden) return;
@@ -145,17 +157,20 @@ function after(events, was, at) { // 누른 뒤: 달라진 기록을 보고 축�
   if (has('boom')) sound.play('mine'); else if (n && !has('goal')) sound.play('open', has('cleared') ? 1 : n);
   const cleared = events.filter(e => e.type === 'cleared'), wait = at && cleared.length && showSectors(cleared) ? AWAY : 0;
   if (has('cleared')) sound.play('clear', cleared.some(e => e.hard) ? 1 : 0, wait / 1000);
-  if (has('goal')) sound.play('goal', 0, has('cleared') ? 1.9 + wait / 1000 : has('boom') ? .8 : 0);
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, starry = cleared.some(e => e.hard) ? STARRY : 0, first = cleared.length ? wait + SHOW + starry : 0; // first = 구역 효과가 끝나는 때
+  const goals = events.filter(e => e.type === 'goal'), far100 = goals.filter(e => e.d >= 100).pop(), half = goals.some(e => e.d === 50);
+  if (goals.length && (calm || !far100)) sound.play(half ? 'small' : 'goal', 0, first ? first / 1000 + .17 : has('boom') ? .8 : half ? .17 : 0);
   const opened = [];
   let far = 0, dir = ''; for (const e of events) if (e.type === 'open') for (const [x, y] of e.cells) for (const [v, n] of [[x, '동'], [-x, '서'], [-y, '남'], [y, '북']]) if (v > far) { far = v; dir = n; } if (far) rank.add({ far, dir });
   for (const e of events) {
     if (e.type === 'cleared') board.clear(e, at ? at.x : e.sx * 10 + 5, at ? at.y : e.sy * 10 + 5, wait);
     if (e.type === 'open' && at) opened.push(...e.cells);
     if (e.type === 'boom') board.boom(e.x, e.y);
-    if (e.type === 'goal') board.pole(e.x, e.y), toast(`(${e.x}, ${e.y}) 도착`);
+    if (e.type === 'goal' && (e !== far100 || calm)) { e.d === 50 ? board.small(e.x, e.y, 50, first) : board.pole(e.x, e.y); toast(`(${e.x}, ${e.y}) 도착`); }
   }
   if (opened.length) board.open(opened, at.x, at.y);
-  grow(was, wait ? 2950 : has('cleared') ? 1800 : 900);
+  if (far100 && !calm) trip(far100, first ? first + (wait ? 450 : 0) : 180);
+  grow(was, (wait ? 2950 : has('cleared') ? 1800 : 900) + starry + (far100 && !calm ? ROAD.end + 700 : 0));
   if (now.cleared !== was.cleared) {
     if (hardGoal(now.hard) > hardGoal(was.hard)) toast(`고난도 구역 ${hardGoal(now.hard)}개`);
     if (mineGoal(now.mines) > mineGoal(was.mines)) toast(`찾은 지뢰 ${comma(mineGoal(now.mines))}개`);

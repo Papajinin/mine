@@ -122,9 +122,9 @@ function createBoard(canvas, getGame) {
     if (Math.abs(all) < .002) { if (end) end(); return; }
     run(320, t => { zoomTo(view.z * Math.exp(all * (t - was)), px, py); was = t; }, end);
   }
-  function fly(x, y, z, end) {             // 그곳으로 다가가기
+  function fly(x, y, z, end, any) {        // 그곳으로 다가가기 (any: 아무리 멀어도 미끄러지며)
     const a = view.z, dx = (x - view.x) * a, dy = (y - view.y) * a;
-    if (Math.hypot(dx, dy) > 2500) { stop(); view.x = x; view.y = y; view.z = z; draw(); if (end) end(); return; }
+    if (!any && Math.hypot(dx, dy) > 2500) { stop(); view.x = x; view.y = y; view.z = z; draw(); if (end) end(); return; }
     run(420, t => { view.z = a * Math.pow(z / a, t); view.x = x - dx * (1 - t) / view.z; view.y = y - dy * (1 - t) / view.z; if (t === 1) Object.assign(view, { x, y, z }); }, end);
   }
 
@@ -331,7 +331,7 @@ function createBoard(canvas, getGame) {
           const a = i / 18 * 6.283 + rnd(i, 1) * .3, v = 60 + rnd(i, 2) * 90, q = (4 - i % 3) * u; if (t > .3 + rnd(i, 3) * .3) continue;
           box(X + Math.cos(a) * v * t * u, Y + (Math.sin(a) * v * t + 130 * t * t) * u, q, q, i % 2 ? C.t4 : C.num);
         }
-      } else if (f.kind === 'clear' && e > HIT) { // 쿵 할 때: 둘레로 먼지, 고난도는 별이 터짐
+      } else if (f.kind === 'clear' && e > HIT) { // 쿵 할 때: 둘레로 먼지 (고난도의 별은 bigfx.js)
         const q = Math.min(1, (e - HIT) / 480), v = U / 30, L = sx(f.c.sx * 10), T = sy(f.c.sy * 10 + 9), w = 10 * U, h = (e - HIT) / 1000;
         if (q < 1) {
           g.globalAlpha = 1 - q;
@@ -340,7 +340,6 @@ function createBoard(canvas, getGame) {
             box(L + (s < 2 ? a : s === 2 ? -o : w + o) - r / 2, T + (s === 0 ? -o : s === 1 ? w + o : a) - r / 2, r, r, i % 3 ? C.t3 : f.hard ? C.star : C.t4);
           }
         }
-        if (f.hard) for (let i = 0; i < 10; i++) { const a = i / 10 * 6.283 + .3, s = (190 + rnd(i, 4) * 90) * h; g.globalAlpha = clamp(1.7 - h * 2, 0, 1); put('star', C.star, L + w / 2 + Math.cos(a) * s * v, T + w / 2 + (Math.sin(a) * s + 230 * h * h) * v, u * 1.5); }
         g.globalAlpha = 1;
       } else if (f.kind === 'pole') {      // 거리 목표: 깃대가 올라왔다 내려감
         const down = clamp((e - 1900) / 200, 0, 1), h = 26 * u * Math.min(1, e / 260) * (1 - down), w = 14 * u * clamp((e - 240) / 160, 0, 1) * (1 - down), b = Y + 6 * u, p = 2 * u;
@@ -400,10 +399,13 @@ function createBoard(canvas, getGame) {
     if (!anim && busy !== 'zoom') { ox = Math.round(ox); oy = Math.round(oy); } // 멈췄을 때는 화소에 딱 맞춰 또렷하게
     const far = clamp((15 - view.z) / 5, 0, 1); // 0 게임, 1 지도
     const move = shake && [[4, 2], [-4, -2], [3, -2], [-3, 2], [2, 0], [-1, 0]][Math.floor((now - shake) / 35)];
+    const big = fx.filter(f => now > f.t && bigFx.has(f)), quake = big.reduce((a, f) => a + bigFx.quake(f, now - f.t), 0);
     if (move) g.setTransform(1, 0, 0, 1, move[0] * 2 * D, move[1] * 2 * D); else shake = 0;
+    if (quake) g.setTransform(1, 0, 0, 1, 0, quake * D);
     if (far < 1) { cells(now); if (fx.length) sparks(now); if (press) grip(now); }
     g.setTransform(1, 0, 0, 1, 0, 0);
     if (far) map(far);
+    if (big.length) { const set = { C, U, D, W, H, X: x => ox + (x + .5) * U, Y: y => oy - (y - .5) * U + quake * D }; for (const f of big) bigFx.draw(g, set, f, now - f.t); }
     if (fx.length || shake || (press && press.ms)) draw(); else { clearTimeout(warm); if (!anim && !busy) warm = setTimeout(prepare, 250); }
   }
   const add = f => { if (!calm.matches) { fx.push({ t: performance.now(), ...f }); draw(); } };
@@ -424,10 +426,13 @@ function createBoard(canvas, getGame) {
       L.sort((a, b) => a[1] - b[1]);
       const a = (x + .5) / 10, b = (9.5 - y) / 10, near = Math.min(a, 1 - a, b, 1 - b); // 둘레 위의 자리: 0~1 위, 1~2 오른쪽, 2~3 아래, 3~4 왼쪽
       const edge = near === b ? a : near === 1 - a ? 1 + b : near === 1 - b ? 3 - a : 4 - b;
-      add({ kind: 'clear', t: performance.now() + wait, c, hard: e.hard, x: e.sx * 10 + x, y: e.sy * 10 + y, edge, order: new Map(L.map(([q], n) => [q, n / Math.max(1, L.length - 1)])), auto: new Set(e.auto), len: e.hard ? 2080 : 1720 });
+      add({ kind: 'clear', t: performance.now() + wait, c, hard: e.hard, x: e.sx * 10 + x, y: e.sy * 10 + y, edge, order: new Map(L.map(([q], n) => [q, n / Math.max(1, L.length - 1)])), auto: new Set(e.auto), len: e.hard ? 3100 : 1720 });
     },
     boom(x, y) { if (!calm.matches) shake = performance.now(); add({ kind: 'boom', x, y, len: 640 }); },
     pole(x, y) { add({ kind: 'pole', x, y, len: 2100 }); },
+    small(x, y, d, wait = 0) { add({ kind: 'small', x, y, d, t: performance.now() + wait, len: 1500 }); },
+    road(x, y, d) { add({ kind: 'road', x, y, d, dx: Math.sign(x), dy: Math.sign(y), len: ROAD.end }); },
+    dropRoad() { fx = fx.filter(f => f.kind !== 'road'); draw(); },
     // 새로 열린 칸들: (x, y)에서 가까운 칸부터
     open(cells, x, y) {
       if (cells.length === 1) { add({ kind: 'open', heavy: true, at: new Map([[cells[0].join(), 0]]), len: SINK + LIFT }); return; }
