@@ -31,6 +31,7 @@ function saveNow() {
 function warn() { if (!warned) { warned = true; toast('저장이 안 되고 있어요'); } }
 
 // ---------- 위쪽 숫자 ----------
+const land = s => (s.opened + s.mines) / 100; // 푼 넓이 (구역 단위): 연 칸 + 다 푼 구역의 지뢰 칸
 const soccer = n => Math.floor(n / SOCCER * 10 + 1e-9) / 10;
 const nextMark = n => LANDMARKS.findIndex(l => l.need > n);
 let shownXY = '';
@@ -41,8 +42,8 @@ function drawXY() {
   const b = $('xy').querySelectorAll('b'); b[0].textContent = x; b[1].textContent = y;
 }
 function drawHead() {
-  const n = game.stats.cleared, i = nextMark(n);
-  $('fields').textContent = soccer(n).toFixed(1);
+  const n = land(game.stats), i = nextMark(n), c = COURTS.find(c => c.need > n * 100) || COURTS[COURTS.length - 1]; // 다음 경기장. 축구장을 채운 뒤에는 축구장 몇 개인지
+  $('fieldName').textContent = c.name; $('fields').textContent = (Math.floor(n * 100 / c.need * 10 + 1e-9) / 10).toFixed(1);
   const from = i > 0 ? LANDMARKS[i - 1].need : 0, part = i < 0 ? 10 : Math.floor((n - from) / (LANDMARKS[i].need - from) * 10);
   $('bar').innerHTML = Array.from({ length: 10 }, (_, k) => `<i class="${k < part ? 'on' : ''}"></i>`).join('');
   drawXY();
@@ -97,6 +98,17 @@ function buildArt(i) { // 명소 그림이 아래부터 한 줄씩 지어짐 (�
 let marksShown = -1;
 const mineGoal = n => n >= 1000 ? Math.floor(n / 1000) * 1000 : n >= 500 ? 500 : n >= 100 ? 100 : 0;
 const hardGoal = n => n >= 10 ? Math.floor(n / 10) * 10 : n >= 5 ? 5 : n >= 1 ? 1 : 0;
+function grow(was, delay) { // 넓이가 늘었으면: 경기장, 축구장, 명소
+  const p = land(was), q = land(game.stats); if (q <= p) return;
+  const a = p / SOCCER, b = q / SOCCER, court = COURTS.filter(c => c.name !== '축구장' && p * 100 < c.need && q * 100 >= c.need).pop(), more = Math.floor(b + 1e-9) > Math.floor(a + 1e-9);
+  if (court && !more) toast(`${court.name} 하나만큼 풀었어요`);
+  if (a < 0.5 && b >= 0.5 && b < 1) toast('축구장 반 개');
+  if (more) toast(`축구장 ${Math.floor(b + 1e-9)}개`);
+  if (court || more) { $('fields').classList.remove('blink'); void $('fields').offsetWidth; $('fields').classList.add('blink'); }
+  LANDMARKS.forEach((l, i) => { if (p < l.need && q >= l.need) marksPassed.push(i); });
+  if (marksPassed.length) setTimeout(arrive, delay);
+  drawHead();
+}
 function after(events, was, at) { // 누른 뒤: 달라진 기록을 보고 축하. at = 누른 칸
   const now = game.stats, has = t => events.some(e => e.type === t), n = events.reduce((a, e) => a + (e.type === 'open' ? e.n : 0), 0);
   if (has('boom')) sound.play('mine'); else if (n && !has('goal')) sound.play('open', has('cleared') ? 1 : n);
@@ -111,14 +123,10 @@ function after(events, was, at) { // 누른 뒤: 달라진 기록을 보고 축�
     if (e.type === 'goal') board.pole(e.x, e.y), toast(`(${e.x}, ${e.y}) 도착`);
   }
   if (opened.length) board.open(opened, at.x, at.y);
+  grow(was, wait ? 2950 : has('cleared') ? 1800 : 900);
   if (now.cleared !== was.cleared) {
-    const a = was.cleared / SOCCER, b = now.cleared / SOCCER;
-    if (a < 0.5 && b >= 0.5 && b < 1) toast('축구장 반 개');
-    if (Math.floor(b) > Math.floor(a)) { toast(`축구장 ${Math.floor(b)}개`); $('fields').classList.remove('blink'); void $('fields').offsetWidth; $('fields').classList.add('blink'); }
     if (hardGoal(now.hard) > hardGoal(was.hard)) toast(`고난도 구역 ${hardGoal(now.hard)}개`);
     if (mineGoal(now.mines) > mineGoal(was.mines)) toast(`찾은 지뢰 ${comma(mineGoal(now.mines))}개`);
-    LANDMARKS.forEach((l, i) => { if (was.cleared < l.need && now.cleared >= l.need) marksPassed.push(i); });
-    if (marksPassed.length) setTimeout(arrive, wait ? 2950 : 1800);
   }
   drawHead(); board.draw(); saveSoon();
 }
@@ -134,7 +142,7 @@ function tapAt(p) {
   if (board.isMap()) { board.fly(c.x, c.y, ZHOME, () => { drawXY(); saveSoon(); }); return; } // 지도에서는 그곳으로 가기
   const was = { ...game.stats }; after(game.tap(c.x, c.y), was, c);
 }
-function flagAt(p) { if (board.isMap()) return; const c = board.cellAt(p.x, p.y), was = game.stats.mines; if (game.flag(c.x, c.y)) { if (mineGoal(game.stats.mines) > mineGoal(was)) toast(`찾은 지뢰 ${comma(mineGoal(game.stats.mines))}개`); board.flagged(c.x, c.y, game.state(c.x, c.y) === 2); if (sound.ready()) game.state(c.x, c.y) === 2 ? sound.play('flag', 0, .08) : sound.play('unflag'); board.draw(); saveSoon(); } }
+function flagAt(p) { if (board.isMap()) return; const c = board.cellAt(p.x, p.y), all = { ...game.stats }, was = all.mines; if (game.flag(c.x, c.y)) { grow(all, 900); if (mineGoal(game.stats.mines) > mineGoal(was)) toast(`찾은 지뢰 ${comma(mineGoal(game.stats.mines))}개`); board.flagged(c.x, c.y, game.state(c.x, c.y) === 2); if (sound.ready()) game.state(c.x, c.y) === 2 ? sound.play('flag', 0, .08) : sound.play('unflag'); board.draw(); saveSoon(); } }
 function endHold() { if (act) clearTimeout(act.timer); board.press(null); }
 el.addEventListener('pointerdown', e => {
   if (!game) return; e.preventDefault(); cancelAnimationFrame(glide);
@@ -219,18 +227,20 @@ function paintPitch(cv, part) { // 지금 채우는 축구장 하나
   for (let i = 0; i < 80; i++) box(m + Math.round(Math.cos(i / 40 * Math.PI) * 11), k + Math.round(Math.sin(i / 40 * Math.PI) * 11), 1, 1, C.t3);
 }
 function openRecord() {
-  const s = game.stats, i = nextMark(s.cleared), got = LANDMARKS.filter(l => l.need <= s.cleared).length;
+  const s = game.stats, n = land(s), i = nextMark(n), got = LANDMARKS.filter(l => l.need <= n).length;
   const row = (a, b) => `<div class="row"><span>${a}</span><em></em><b>${b}</b></div>`;
   $('recordBody').innerHTML = `
-    <div class="big"><b>${soccer(s.cleared).toFixed(1)}</b><span>축구장</span></div>
+    <div class="big"><b>${soccer(n).toFixed(1)}</b><span>축구장</span></div>
     <canvas id="pitch" width="160" height="62"></canvas>
     ${row('연 타일', comma(s.opened))}${row('클리어한 구역', comma(s.cleared))}${row('찾은 지뢰', comma(s.mines))}${row('고난도 구역', comma(s.hard))}
     <h2>가장 멀리</h2>
     <div class="four">${[['동', s.east], ['서', s.west], ['남', s.south], ['북', s.north]].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
+    <h2>경기장<span>${COURTS.filter(c => c.need <= n * 100).length}/${COURTS.length}</span></h2>
+    ${COURTS.map(c => `<div class="row${c.need <= n * 100 ? '' : ' yet'}"><span>${c.name}</span><em></em><b>${comma(c.need)}</b><span class="u">칸</span></div>`).join('')}
     <h2>세계 명소<span>${got}/${LANDMARKS.length}</span></h2>
-    ${i < 0 ? '' : `<p>다음 명소까지 ${comma(LANDMARKS[i].need - s.cleared)}구역</p>`}
+    ${i < 0 ? '' : `<p>다음 명소까지 ${comma(Math.ceil(LANDMARKS[i].need - n))}구역</p>`}
     <div class="marks">${LANDMARKS.map((l, k) => k < got ? `<div class="got"><canvas width="44" height="32" data-art="${k}"></canvas><span>${l.name}</span></div>` : '<div><i>?</i></div>').join('')}</div>`;
-  const f = s.cleared / SOCCER; paintPitch($('pitch'), f - Math.floor(f));
+  const f = n / SOCCER; paintPitch($('pitch'), f - Math.floor(f));
   document.querySelectorAll('[data-art]').forEach(c => paintArt(c.getContext('2d'), +c.dataset.art, COLORS[theme].t4, COLORS[theme].bg));
   $('record').hidden = false; $('recordBody').scrollTop = 0;
 }

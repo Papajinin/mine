@@ -51,6 +51,8 @@ button:focus-visible { outline: 4px solid var(--t4); outline-offset: 2px; }
 .row { display: flex; align-items: center; height: 36px; color: var(--tx); }
 .row em { flex: 1; height: 2px; margin: 8px 10px 0; background: repeating-linear-gradient(90deg, var(--t2) 0 2px, transparent 2px 8px); }
 .row b { font-size: 24px; }
+.row .u { margin-left: 6px; }
+.row.yet, .row.yet b { color: var(--t3); }
 .record h2 { font: 20px/1.2 Px9; color: var(--lb); border-top: 2px solid var(--t2); margin-top: 14px; padding: 14px 0 10px; display: flex; justify-content: space-between; }
 .record h2 span { color: var(--t4); }
 .record p { margin: 0 0 12px; color: var(--tx); }
