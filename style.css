@@ -1,0 +1,75 @@
+/* 옛날 게임기 화면: 글꼴은 갈무리(도트 글꼴)를 원래 크기의 2배, 4배로만 써서 또렷하게 */
+@font-face { font-family: Px9; src: url(fonts/px9.woff2) format('woff2'); }
+@font-face { font-family: Px11; src: url(fonts/px11b.woff2) format('woff2'); }
+@font-face { font-family: Px14; src: url(fonts/px14.woff2) format('woff2'); }
+:root { --bg: #050c16; --t1: #0a1726; --t2: #1b3f63; --t3: #3d7db5; --t4: #6cc4ff; --lb: #6aa6d8; --tx: #e2f4ff; }
+:root[data-theme=light] { --bg: #dbe6ee; --t1: #c6d5e1; --t2: #93afc6; --t3: #3f6388; --t4: #0b2a4d; --lb: #2d4a6b; --tx: #06182e; }
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body { height: 100%; overflow: hidden; background: var(--bg); overscroll-behavior: none; }
+body { font: 20px/1.2 Px9, sans-serif; color: var(--lb); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-font-smoothing: none; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; touch-action: manipulation; }
+b { font-family: Px11; font-weight: 400; color: var(--t4); }
+canvas { image-rendering: pixelated; display: block; }
+.app { position: fixed; inset: 0; display: flex; flex-direction: column; }
+
+header { display: flex; align-items: flex-end; gap: 22px; padding: calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 18px) 10px calc(env(safe-area-inset-left) + 18px); border-bottom: 4px solid var(--t3); }
+.fields span, .next span { display: block; white-space: nowrap; }
+.fields b { display: block; font-size: 48px; line-height: 44px; min-width: 84px; margin-top: 8px; }
+.next span { margin-bottom: 8px; }
+.bar { display: flex; gap: 4px; margin-bottom: 4px; }
+.bar i { width: 8px; height: 14px; background: var(--t2); }
+.bar i.on { background: var(--t4); }
+.xy { margin-left: auto; display: grid; grid-template-columns: auto minmax(44px, auto); column-gap: 8px; align-items: center; line-height: 28px; }
+.xy i { font-style: normal; }
+.xy b { font-size: 24px; text-align: right; }
+
+main { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+#board { position: absolute; left: 0; top: 0; touch-action: none; }
+.toast { position: absolute; top: 14px; left: 50%; transform: translate(-50%, -80px); padding: 10px 16px; background: var(--t4); color: var(--bg); white-space: nowrap; transition: transform .18s steps(4); pointer-events: none; }
+.toast.show { transform: translate(-50%, 0); }
+
+footer { display: flex; justify-content: space-around; border-top: 4px solid var(--t3); padding: 10px 10px calc(max(env(safe-area-inset-bottom) - 8px, 0px) + 8px); }
+footer button { flex: 1; max-width: 96px; height: 76px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; color: var(--t4); }
+footer button span { color: var(--lb); }
+footer .dim svg { opacity: .55; }
+.blink { animation: blink .2s steps(1) 3; }
+@keyframes blink { 0% { opacity: .15; } 50% { opacity: 1; } }
+footer button:active { color: var(--bg); background: var(--t4); }
+footer button:active span { color: var(--bg); }
+button:focus-visible { outline: 4px solid var(--t4); outline-offset: 2px; }
+
+.record { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; }
+.record-top { display: flex; justify-content: space-between; align-items: center; padding: calc(env(safe-area-inset-top) + 12px) 18px 8px; border-bottom: 4px solid var(--t3); }
+.record h1 { font: 30px/1.2 Px14; color: var(--t4); }
+.record-top button { padding: 12px; margin-right: -12px; }
+.record-body { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 16px 18px calc(env(safe-area-inset-bottom) + 30px); width: 100%; max-width: 480px; margin: 0 auto; }
+.big { display: flex; align-items: flex-end; gap: 14px; }
+.big b { font-size: 48px; line-height: 48px; }
+.big span { padding-bottom: 5px; }
+#pitch { width: 320px; height: 124px; max-width: 100%; margin: 12px auto 14px; }
+.row { display: flex; align-items: center; height: 36px; color: var(--tx); }
+.row em { flex: 1; height: 2px; margin: 8px 10px 0; background: repeating-linear-gradient(90deg, var(--t2) 0 2px, transparent 2px 8px); }
+.row b { font-size: 24px; }
+.record h2 { font: 20px/1.2 Px9; color: var(--lb); border-top: 2px solid var(--t2); margin-top: 14px; padding: 14px 0 10px; display: flex; justify-content: space-between; }
+.record h2 span { color: var(--t4); }
+.record p { margin: 0 0 12px; color: var(--tx); }
+.four { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.four div { border: 2px solid var(--t2); padding: 8px 12px; display: flex; justify-content: space-between; align-items: center; }
+.four b { font-size: 24px; }
+.marks { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.marks div { border: 2px solid var(--t2); height: 128px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+.marks .got { border-color: var(--t4); color: var(--tx); }
+.marks canvas { width: 88px; height: 64px; }
+.marks span { font-size: 20px; letter-spacing: -1px; white-space: nowrap; transform-origin: center; }
+.marks i { font: normal 30px Px14; color: var(--t3); }
+
+.arrive { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: repeating-conic-gradient(var(--bg) 0 25%, transparent 0 50%) 0 0 / 4px 4px; }
+.arrive-box { width: 334px; max-width: calc(100% - 28px); background: var(--bg); border: 4px solid var(--t4); box-shadow: 8px 8px 0 var(--t3); padding: 24px 16px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+#arriveArt { width: 264px; height: 192px; max-width: 100%; margin: 16px 0; }
+.arrive h2 { font: 30px/1.2 Px14; color: var(--t4); }
+.arrive p { margin: 10px 0 20px; }
+.arrive button { background: var(--t4); color: var(--bg); padding: 14px 28px; min-height: 48px; }
+.arrive button:active { background: var(--t3); }
+@media (max-width: 380px) { header { gap: 14px; padding-left: 14px; padding-right: 14px; } }
+@media (prefers-reduced-motion: reduce) { .toast { transition: none; } }

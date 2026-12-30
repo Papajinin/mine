@@ -1,0 +1,224 @@
+// ==========================================================
+// main.js : 시작, 손동작, 위쪽 숫자, 축하, 기록 화면
+// ==========================================================
+const $ = id => document.getElementById(id);
+const comma = n => n.toLocaleString('ko-KR');
+let game = null, store = null, theme = 'dark';
+const board = createBoard($('board'), () => game);
+
+// ---------- 화면 밝기 ----------
+function applyTheme(t) {
+  theme = t; document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name=theme-color]').content = COLORS[t].bg;
+  $('themeBtn').innerHTML = bitSvg(t === 'dark' ? 'sun' : 'moon') + `<span>${t === 'dark' ? '낮' : '밤'}</span>`;
+  try { localStorage.setItem('zero.theme', t); } catch (e) {}
+  board.setTheme(t);
+}
+
+// ---------- 저장 ----------
+let saveTimer = 0, saving = null, warned = false;
+function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 200); }
+function saveNow() {
+  clearTimeout(saveTimer);
+  if (!game) return Promise.resolve();
+  if (!store) { warn(); return Promise.resolve(); }
+  const list = [...game.dirty]; game.dirty.clear();
+  const meta = { v: 1, seed: game.seed, view: { x: board.view.x, y: board.view.y, zi: board.view.zi } };
+  saving = store.save(meta, list.map(c => [c.sx, c.sy, game.pack(c)])).then(() => { list.forEach(c => { c.saved = true; }); warned = false; })
+    .catch(() => { list.forEach(c => game.dirty.add(c)); warn(); });
+  return saving;
+}
+function warn() { if (!warned) { warned = true; toast('저장이 안 되고 있어요'); } }
+
+// ---------- 위쪽 숫자 ----------
+const soccer = n => Math.floor(n / SOCCER * 10 + 1e-9) / 10;
+const nextMark = n => LANDMARKS.findIndex(l => l.need > n);
+let shownXY = '';
+function drawXY() {
+  const x = Math.round(board.view.x) + 0, y = Math.round(board.view.y) + 0, k = x + ',' + y;
+  if (k !== shownXY) { shownXY = k; $('xy').innerHTML = `<i>X</i><b>${x}</b><i>Y</i><b>${y}</b>`; }
+}
+function drawHead() {
+  const n = game.stats.cleared, i = nextMark(n);
+  $('fields').textContent = soccer(n).toFixed(1);
+  const from = i > 0 ? LANDMARKS[i - 1].need : 0, part = i < 0 ? 10 : Math.floor((n - from) / (LANDMARKS[i].need - from) * 10);
+  $('bar').innerHTML = Array.from({ length: 10 }, (_, k) => `<i class="${k < part ? 'on' : ''}"></i>`).join('');
+  drawXY();
+}
+
+// ---------- 축하 ----------
+const toasts = []; let toastOn = false;
+function toast(text) { toasts.push(text); if (!toastOn) nextToast(); }
+function nextToast() {
+  const t = toasts.shift(), el = $('toast');
+  toastOn = !!t; if (!t) return;
+  el.textContent = t; el.classList.add('show');
+  setTimeout(() => { el.classList.remove('show'); setTimeout(nextToast, 200); }, 1900);
+}
+const marksPassed = []; // 도착 화면을 기다리는 명소
+function arrive() {
+  if (!marksPassed.length || !$('arrive').hidden) return;
+  const i = marksPassed.shift();
+  buildArt(i); sound.play('arrive');
+  $('arriveName').textContent = LANDMARKS[i].name;
+  $('arriveText').textContent = `축구장 ${(LANDMARKS[i].need / SOCCER).toFixed(1)}개만큼 풀었어요`;
+  $('arrive').hidden = false; $('arriveGo').focus({ preventScroll: true });
+}
+function buildArt(i) { // 명소 그림이 아래부터 한 줄씩 지어짐 (멜로디와 함께 1.5초)
+  const a = $('arriveArt').getContext('2d'), C = COLORS[theme], t0 = performance.now();
+  const step = () => {
+    if (marksShown !== i || $('arrive').hidden && performance.now() - t0 > 100) return;
+    const k = calm ? 32 : Math.min(32, Math.floor((performance.now() - t0) / 1500 * 32));
+    paintArt(a, i, C.t4, C.bg);
+    if (k < 32) { a.fillStyle = C.bg; a.fillRect(0, 0, 44, 32 - k); if (k) { a.fillStyle = C.t2; a.fillRect(0, 31 - k, 44, 1); } requestAnimationFrame(step); }
+  };
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches; marksShown = i; step();
+}
+let marksShown = -1;
+const mineGoal = n => n >= 1000 ? Math.floor(n / 1000) * 1000 : n >= 500 ? 500 : n >= 100 ? 100 : 0;
+const hardGoal = n => n >= 10 ? Math.floor(n / 10) * 10 : n >= 5 ? 5 : n >= 1 ? 1 : 0;
+function after(events, was, at) { // 누른 뒤: 달라진 기록을 보고 축하. at = 누른 칸
+  const now = game.stats, has = t => events.some(e => e.type === t), n = events.reduce((a, e) => a + (e.type === 'open' ? e.n : 0), 0);
+  if (has('boom')) sound.play('mine'); else if (has('cleared')) sound.play('clear'); else if (n && !has('goal')) sound.play('open', n);
+  if (has('goal')) sound.play('goal', 0, has('boom') || has('cleared') ? .8 : 0);
+  for (const e of events) {
+    if (e.type === 'cleared') board.wave(e, at ? at.x : e.sx * 10 + 5, at ? at.y : e.sy * 10 + 5);
+    if (e.type === 'boom') board.boom(e.x, e.y);
+    if (e.type === 'goal') board.pole(e.x, e.y), toast(`(${e.x}, ${e.y}) 도착`);
+  }
+  if (now.cleared !== was.cleared) {
+    const a = was.cleared / SOCCER, b = now.cleared / SOCCER;
+    if (a < 0.5 && b >= 0.5 && b < 1) toast('축구장 반 개');
+    if (Math.floor(b) > Math.floor(a)) { toast(`축구장 ${Math.floor(b)}개`); $('fields').classList.remove('blink'); void $('fields').offsetWidth; $('fields').classList.add('blink'); }
+    if (hardGoal(now.hard) > hardGoal(was.hard)) toast(`고난도 구역 ${hardGoal(now.hard)}개`);
+    if (mineGoal(now.mines) > mineGoal(was.mines)) toast(`찾은 지뢰 ${comma(mineGoal(now.mines))}개`);
+    LANDMARKS.forEach((l, i) => { if (was.cleared < l.need && now.cleared >= l.need) marksPassed.push(i); });
+    if (marksPassed.length) setTimeout(arrive, 900);
+  }
+  drawHead(); board.draw(); saveSoon();
+}
+$('arriveGo').onclick = () => { $('arrive').hidden = true; arrive(); };
+
+// ---------- 손동작: 톡 열기, 꾹 깃발, 밀기, 두 손가락 확대·축소 ----------
+const HOLD = 250, SLOP = 9, PINCH = 1.2; // 길게 누르는 시간(ms), 줌 속도
+const el = $('board'), fingers = new Map();
+let act = null, glide = 0;
+const spot = e => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+function tapAt(p) {
+  const c = board.cellAt(p.x, p.y);
+  if (board.isMap()) { board.view.x = c.x; board.view.y = c.y; board.view.zi = 5; board.draw(); drawXY(); saveSoon(); return; } // 지도에서는 그곳으로 가기
+  const was = { ...game.stats }; after(game.tap(c.x, c.y), was, c);
+}
+function flagAt(p) { if (board.isMap()) return; const c = board.cellAt(p.x, p.y); if (game.flag(c.x, c.y)) { if (sound.ready()) sound.play(game.state(c.x, c.y) === 2 ? 'flag' : 'unflag'); board.draw(); saveSoon(); } }
+function endHold() { if (act) clearTimeout(act.timer); board.press(null); }
+el.addEventListener('pointerdown', e => {
+  if (!game) return; e.preventDefault(); cancelAnimationFrame(glide);
+  try { el.setPointerCapture(e.pointerId); } catch (x) {}
+  const p = spot(e); fingers.set(e.pointerId, p);
+  if (fingers.size === 1) {
+    if (e.button === 2) { flagAt(p); act = { kind: 'done' }; return; }
+    act = { kind: 'tap', p, last: p, t: performance.now(), v: { x: 0, y: 0 } };
+    if (!board.isMap()) { const c = board.cellAt(p.x, p.y); if (game.state(c.x, c.y) === 0) board.press(c); }
+    act.timer = setTimeout(() => { if (act && act.kind === 'tap') { act.kind = 'done'; board.press(null); flagAt(p); } }, HOLD);
+  } else if (fingers.size === 2) {
+    endHold(); const [a, b] = [...fingers.values()];
+    act = { kind: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y) || 1, zi: board.view.zi, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+  }
+});
+el.addEventListener('pointermove', e => {
+  if (!fingers.has(e.pointerId) || !act) return;
+  const p = spot(e); fingers.set(e.pointerId, p);
+  if (act.kind === 'pinch' && fingers.size >= 2) {
+    const [a, b] = [...fingers.values()], mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    board.pan(mid.x - act.mid.x, mid.y - act.mid.y); act.mid = mid;
+    const want = ZOOMS[act.zi] * Math.pow(Math.hypot(a.x - b.x, a.y - b.y) / act.d, PINCH); let best = 0;
+    ZOOMS.forEach((z, i) => { if (Math.abs(Math.log(z / want)) < Math.abs(Math.log(ZOOMS[best] / want))) best = i; });
+    board.setZoom(best, mid.x, mid.y); drawXY(); return;
+  }
+  if (act.kind === 'tap' && Math.hypot(p.x - act.p.x, p.y - act.p.y) > SLOP) { endHold(); act.kind = 'pan'; act.last = p; act.t = performance.now(); }
+  if (act.kind === 'pan') {
+    const now = performance.now(), dt = Math.max(1, now - act.t), dx = p.x - act.last.x, dy = p.y - act.last.y;
+    board.pan(dx, dy); act.v = { x: act.v.x * .6 + dx / dt * .4, y: act.v.y * .6 + dy / dt * .4 }; act.last = p; act.t = now; drawXY();
+  }
+});
+function up(e, cancel) {
+  if (!fingers.delete(e.pointerId) || !act) return;
+  const a = act;
+  if (a.kind === 'tap') { endHold(); act = null; if (!cancel) tapAt(a.p); return; }
+  if (a.kind === 'pinch') { act = { kind: 'done' }; saveSoon(); }
+  if (a.kind === 'pan') {
+    act = null; let v = performance.now() - a.t < 60 ? a.v : { x: 0, y: 0 }, t = performance.now();
+    const go = n => { const dt = Math.min(40, n - t); t = n; if (Math.hypot(v.x, v.y) < .03) { saveSoon(); return; } board.pan(v.x * dt, v.y * dt); drawXY(); const k = Math.pow(.994, dt); v = { x: v.x * k, y: v.y * k }; glide = requestAnimationFrame(go); };
+    glide = requestAnimationFrame(go);
+  }
+  if (!fingers.size) act = null;
+}
+el.addEventListener('pointerup', e => up(e, false));
+el.addEventListener('pointercancel', e => up(e, true));
+el.addEventListener('contextmenu', e => e.preventDefault());
+let wheel = 0;
+el.addEventListener('wheel', e => { e.preventDefault(); wheel += e.deltaY; if (Math.abs(wheel) > 60) { const p = spot(e); board.setZoom(board.view.zi + (wheel < 0 ? 1 : -1), p.x, p.y); wheel = 0; drawXY(); saveSoon(); } }, { passive: false });
+['gesturestart', 'dblclick'].forEach(n => document.addEventListener(n, e => e.preventDefault())); // 사파리 화면 확대 막기
+
+// ---------- 아래 버튼 ----------
+$('homeBtn').innerHTML = bitSvg('home') + '<span>집</span>';
+$('recordBtn').innerHTML = bitSvg('cup') + '<span>기록</span>';
+$('homeBtn').onclick = () => { cancelAnimationFrame(glide); board.view.x = 0; board.view.y = 0; board.view.zi = 5; board.draw(); drawXY(); saveSoon(); };
+$('themeBtn').onclick = () => applyTheme(theme === 'dark' ? 'light' : 'dark');
+function drawSound() { const on = sound.isOn(); $('soundBtn').innerHTML = bitSvg(on ? 'sound' : 'mute') + '<span>소리</span>'; $('soundBtn').setAttribute('aria-label', on ? '소리 끄기' : '소리 켜기'); $('soundBtn').classList.toggle('dim', !on); }
+$('soundBtn').onclick = () => { if (sound.toggle()) sound.play('flag'); drawSound(); };
+drawSound();
+['pointerdown', 'pointerup', 'click'].forEach(n => document.addEventListener(n, () => sound.wake(), true));
+$('recordBtn').onclick = openRecord;
+$('recordClose').onclick = () => { $('record').hidden = true; };
+
+// ---------- 기록 화면 ----------
+function paintPitch(cv, part) { // 지금 채우는 축구장 하나
+  const g = cv.getContext('2d'), C = COLORS[theme], w = cv.width, h = cv.height;
+  const box = (x, y, a, b, c) => { g.fillStyle = c; g.fillRect(x, y, a, b); };
+  box(0, 0, w, h, C.t3); box(1, 1, w - 2, h - 2, C.bg); box(1, 1, Math.round((w - 2) * part), h - 2, C.t2);
+  const frame = (x, y, a, b) => { box(x, y, a, 1, C.t3); box(x, y + b - 1, a, 1, C.t3); box(x, y, 1, b, C.t3); box(x + a - 1, y, 1, b, C.t3); };
+  const m = w >> 1, k = h >> 1; box(m, 0, 1, h, C.t3); frame(0, k - 17, 21, 35); frame(w - 21, k - 17, 21, 35); frame(0, k - 9, 9, 19); frame(w - 9, k - 9, 9, 19);
+  for (let i = 0; i < 80; i++) box(m + Math.round(Math.cos(i / 40 * Math.PI) * 11), k + Math.round(Math.sin(i / 40 * Math.PI) * 11), 1, 1, C.t3);
+}
+function openRecord() {
+  const s = game.stats, i = nextMark(s.cleared), got = LANDMARKS.filter(l => l.need <= s.cleared).length;
+  const row = (a, b) => `<div class="row"><span>${a}</span><em></em><b>${b}</b></div>`;
+  $('recordBody').innerHTML = `
+    <div class="big"><b>${soccer(s.cleared).toFixed(1)}</b><span>축구장</span></div>
+    <canvas id="pitch" width="160" height="62"></canvas>
+    ${row('클리어한 구역', comma(s.cleared))}${row('찾은 지뢰', comma(s.mines))}${row('고난도 구역', comma(s.hard))}
+    <h2>가장 멀리</h2>
+    <div class="four">${[['동', s.east], ['서', s.west], ['남', s.south], ['북', s.north]].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
+    <h2>세계 명소<span>${got}/${LANDMARKS.length}</span></h2>
+    ${i < 0 ? '' : `<p>다음 명소까지 ${comma(LANDMARKS[i].need - s.cleared)}구역</p>`}
+    <div class="marks">${LANDMARKS.map((l, k) => k < got ? `<div class="got"><canvas width="44" height="32" data-art="${k}"></canvas><span>${l.name}</span></div>` : '<div><i>?</i></div>').join('')}</div>`;
+  const f = s.cleared / SOCCER; paintPitch($('pitch'), f - Math.floor(f));
+  document.querySelectorAll('[data-art]').forEach(c => paintArt(c.getContext('2d'), +c.dataset.art, COLORS[theme].t4, COLORS[theme].bg));
+  $('record').hidden = false; $('recordBody').scrollTop = 0;
+}
+
+// ---------- 시작 ----------
+async function begin() {
+  let t = 'dark'; try { if (localStorage.getItem('zero.theme') === 'light') t = 'light'; } catch (e) {}
+  applyTheme(t);
+  let old = null, broken = false;
+  try { store = await openStore(); old = await store.load(); } catch (e) { broken = true; store = null; }
+  if (old && old.meta) {
+    game = createGame(old.meta.seed);
+    for (const [sx, sy, d] of old.sectors) game.unpack(sx, sy, d);
+    game.recount();
+    Object.assign(board.view, old.meta.view || {});
+  } else {
+    game = createGame(crypto.getRandomValues(new Uint32Array(1))[0]);
+    game.start(); if (store) saveNow();
+  }
+  board.resize(); drawHead();
+  if (broken) warn();
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+}
+addEventListener('resize', () => board.resize());
+document.addEventListener('visibilitychange', () => { if (document.hidden) { saveNow(); sound.rest(); } });
+addEventListener('pagehide', saveNow);
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+const ready = begin();
