@@ -7,11 +7,13 @@ let game = null, store = null, theme = 'dark';
 const board = createBoard($('board'), () => game);
 
 // ---------- 화면 밝기 ----------
-function applyTheme(t) {
-  theme = t; document.documentElement.dataset.theme = t;
-  document.querySelector('meta[name=theme-color]').content = COLORS[t].bg;
-  $('themeBtn').innerHTML = bitSvg(t === 'dark' ? 'sun' : 'moon') + `<span>${t === 'dark' ? '낮' : '밤'}</span>`;
-  try { localStorage.setItem('zero.theme', t); } catch (e) {}
+let skin = 'blue'; try { skin = localStorage.getItem('zero.skin') || 'blue'; } catch (e) {} if (!SKINS[skin]) skin = 'blue';
+function applyTheme(t, name = skin) { // t: 낮·밤, name: 스킨
+  theme = t; skin = name; COLORS.dark = SKINS[name].dark; COLORS.light = SKINS[name].light;
+  const C = COLORS[t], root = document.documentElement; root.dataset.theme = t;
+  for (const [k, v] of Object.entries({ bg: C.bg, t1: C.t1, t2: C.t2, t3: C.t3, t4: C.t4, lb: C.lb, tx: C.tx, red: C.flag, red2: C.red2 })) root.style.setProperty('--' + k, v);
+  document.querySelector('meta[name=theme-color]').content = C.bg;
+  try { localStorage.setItem('zero.theme', t); localStorage.setItem('zero.skin', name); } catch (e) {}
   board.setTheme(t);
 }
 
@@ -22,12 +24,34 @@ function saveNow() {
   clearTimeout(saveTimer);
   if (!game) return Promise.resolve();
   if (!store) { warn(); return Promise.resolve(); }
-  const list = [...game.dirty], at = tour || board.view; game.dirty.clear(); // 구역을 보러 간 사이에는 돌아갈 자리를 저장
-  const meta = { v: 1, seed: game.seed, view: { x: at.x, y: at.y, z: Math.max(ZMIN, Math.min(ZMAX, at.z)) } };
+  const list = [...game.dirty]; game.dirty.clear(); cloud.changed(list);
+  const meta = gameMeta();
   saving = store.save(meta, list.map(c => [c.sx, c.sy, game.pack(c)])).then(() => { list.forEach(c => { c.saved = true; }); warned = false; })
     .catch(() => { list.forEach(c => game.dirty.add(c)); warn(); });
   return saving;
 }
+function gameMeta(sync = cloud.meta()) { const at = tour || board.view; return { v: 1, seed: game.seed, view: { x: at.x, y: at.y, z: Math.max(ZMIN, Math.min(ZMAX, at.z)) }, sync }; } // 구역을 보러 간 사이에는 돌아갈 자리를 저장
+// 로그인했을 때 cloud.js가 부르는 것들
+async function swapGame(next, view, sync) { // 다른 땅으로 바꿈
+  clearTimeout(saveTimer); if (saving) await saving; dropTour(); board.stop(); marksPassed.length = 0;
+  game = next; game.dirty.clear(); Object.assign(board.view, { x: 0, y: 0, z: ZHOME }, view);
+  const L = [...game.chunks.values()].filter(c => c.rev || c.saved); L.forEach(c => { c.saved = true; });
+  if (store) await store.replace(gameMeta(sync), L.map(c => [c.sx, c.sy, game.pack(c)]));
+  drawHead(); board.draw();
+}
+const cloudHooks = {
+  game: () => game, save: saveNow, draw: () => drawCloud(), view: () => ({ view: gameMeta().view }),
+  fresh(sync) { const g = createGame(goodSeed(newSeed)); g.start(); return swapGame(g, null, sync); },
+  swap(seed, list, view, sync) { const g = createGame(seed); list.forEach(([x, y, d]) => g.unpack(x, y, d)); g.recount(); return swapGame(g, view, sync); },
+  merge(list) { // 다른 기기에서 푼 구역
+    for (const [x, y, d] of list) { const old = game.chunk(x, y); game.dirty.delete(old); game.unpack(x, y, d); }
+    game.recount(); if (store) store.save(gameMeta(), list).catch(warn); drawHead(); board.draw();
+  },
+  ask(here, there) { // 이 기기의 땅과 저장된 땅 가운데 고르기. 이 기기의 땅이면 true
+    $('chooseHere').textContent = `${comma(here)}칸`; $('chooseThere').textContent = `${comma(there)}칸`; $('settings').hidden = true; $('choose').hidden = false;
+    return new Promise(ok => { for (const [id, v] of [['hereBtn', true], ['thereBtn', false]]) $(id).onclick = () => { $('choose').hidden = true; ok(v); }; });
+  }
+};
 function warn() { if (!warned) { warned = true; toast('저장이 안 되고 있어요'); } }
 
 // ---------- 위쪽 숫자 ----------
@@ -209,13 +233,30 @@ el.addEventListener('wheel', e => {
 $('homeBtn').innerHTML = bitSvg('home') + '<span>집</span>';
 $('recordBtn').innerHTML = bitSvg('cup') + '<span>기록</span>';
 $('homeBtn').onclick = () => { dropTour(); cancelAnimationFrame(glide); board.stop(); board.fly(0, 0, ZHOME, () => { drawXY(); saveSoon(); }); };
-$('themeBtn').onclick = () => applyTheme(theme === 'dark' ? 'light' : 'dark');
-function drawSound() { const on = sound.isOn(); $('soundBtn').innerHTML = bitSvg(on ? 'sound' : 'mute') + '<span>소리</span>'; $('soundBtn').setAttribute('aria-label', on ? '소리 끄기' : '소리 켜기'); $('soundBtn').classList.toggle('dim', !on); }
-$('soundBtn').onclick = () => { if (sound.toggle()) sound.play('flag'); drawSound(); };
-drawSound();
 ['pointerdown', 'pointerup', 'click'].forEach(n => document.addEventListener(n, () => sound.wake(), true));
 $('recordBtn').onclick = openRecord;
 $('recordClose').onclick = () => { $('record').hidden = true; };
+
+// ---------- 설정 화면: 스킨, 낮·밤, 소리 ----------
+$('setBtn').innerHTML = bitSvg('gear') + '<span>설정</span>';
+$('setBtn').onclick = () => { drawSettings(); $('settings').hidden = false; $('settings').querySelector('.record-body').scrollTop = 0; };
+$('setClose').onclick = () => { $('settings').hidden = true; };
+$('skins').innerHTML = Object.keys(SKINS).map(k => `<button type="button" role="radio" data-v="${k}"><canvas></canvas>${SKIN_NAMES[k]}</button>`).join('');
+const pick = (id, f) => $(id).querySelectorAll('button').forEach(b => { b.onclick = () => { f(b.dataset.v); drawSettings(); }; });
+pick('skins', v => applyTheme(theme, v)); pick('segTheme', v => applyTheme(v)); pick('segSound', v => { if ((v === 'on') !== sound.isOn() && sound.toggle()) sound.play('flag'); });
+$('gBtn').onclick = () => cloud.info().state === 'on' || cloud.info().email ? cloud.logout() : cloud.login();
+function drawCloud() {
+  const c = cloud.info(), inside = !!c.email;
+  $('gBtn').textContent = inside ? '로그아웃' : c.state === 'load' ? '연결하는 중' : '구글 로그인'; $('gBtn').disabled = !inside && c.state === 'load';
+  $('gWho').textContent = c.email; $('gWho').hidden = !inside;
+  $('gMsg').textContent = inside ? (c.state === 'offline' ? '인터넷이 연결되면 저장해요' : c.state === 'sync' ? '땅을 맞추는 중이에요' : c.left ? '저장하는 중이에요' : '모두 저장됐어요')
+    : { denied: '우리 가족 계정이 아니에요', fail: '로그인하지 못했어요. 다시 해 주세요', offline: '인터넷 연결을 확인해 주세요' }[c.state] || '로그인하면 폰을 바꿔도 땅이 그대로예요';
+}
+function drawSettings() {
+  drawCloud();
+  $('skins').querySelectorAll('button').forEach(b => { b.setAttribute('aria-checked', b.dataset.v === skin); paintSkin(b.firstChild, SKINS[b.dataset.v][theme]); });
+  for (const [id, v] of [['segTheme', theme], ['segSound', sound.isOn() ? 'on' : 'off']]) $(id).querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.v === v); b.setAttribute('aria-pressed', b.dataset.v === v); });
+}
 
 // ---------- 기록 화면 ----------
 function paintPitch(cv, part) { // 지금 채우는 축구장 하나
@@ -246,6 +287,7 @@ function openRecord() {
 }
 
 // ---------- 시작 ----------
+const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 async function begin() {
   let t = 'dark'; try { if (localStorage.getItem('zero.theme') === 'light') t = 'light'; } catch (e) {}
   applyTheme(t);
@@ -257,11 +299,11 @@ async function begin() {
     game.recount();
     const v = old.meta.view || {}; Object.assign(board.view, { x: v.x || 0, y: v.y || 0, z: v.z || [2, 4, 8, 16, 24, 32, 48][v.zi] || ZHOME }); // zi: 버전 2까지의 크기
   } else {
-    game = createGame(goodSeed(() => crypto.getRandomValues(new Uint32Array(1))[0]));
+    game = createGame(goodSeed(newSeed));
     game.start(); if (store) saveNow();
   }
-  board.resize(); drawHead();
-  if (broken) warn();
+  playtime.start(toast); board.resize(); drawHead();
+  if (broken) warn(); else setTimeout(() => cloud.start(cloudHooks, old && old.meta), 600);
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 }
 addEventListener('resize', () => board.resize());
@@ -269,10 +311,3 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { sav
 addEventListener('pagehide', saveNow);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 const ready = begin();
-
-// ---------- 시작 화면: 집이 지어지고 깃발이 꽂힘. 누르면 바로 넘어감 ----------
-(() => {
-  const s = $('splash'), end = () => ready.finally(() => { s.classList.add('out'); setTimeout(() => s.remove(), 160); });
-  const t = setTimeout(end, matchMedia('(prefers-reduced-motion: reduce)').matches ? 600 : 1350);
-  s.addEventListener('pointerdown', e => { e.preventDefault(); clearTimeout(t); end(); });
-})();

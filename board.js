@@ -13,10 +13,7 @@ const COLORS = {
 };
 const BITS = { // 아래 버튼 그림 (도트)
   home: ['.....#.....', '....###....', '...#####...', '..#######..', '.#########.', '###########', '.#########.', '.###...###.', '.###...###.', '.###...###.'],
-  sound: ['....#......', '...##...#..', '.####....#.', '#####.#..#.', '#####..#.#.', '#####..#.#.', '#####.#..#.', '.####....#.', '...##...#..', '....#......'],
-  mute: ['....#......', '...##......', '.####......', '#####.#...#', '#####..#.#.', '#####...#..', '#####..#.#.', '.####.#...#', '...##......', '....#......'],
-  sun: ['.....#.....', '.#...#...#.', '..#.....#..', '....###....', '...#####...', '##.#####.##', '...#####...', '....###....', '..#.....#..', '.#...#...#.', '.....#.....'],
-  moon: ['...####....', '..###......', '.###.......', '.##........', '.##........', '.###.....#.', '.####...##.', '..########.', '...######..', '....###....'],
+  gear: ['....###....', '.#..###..#.', '.#########.', '..#######..', '####...####', '###.....###', '####...####', '..#######..', '.#########.', '.#..###..#.', '....###....'],
   cup: ['.#########.', '###########', '#.#######.#', '#.#######.#', '.#.#####.#.', '...#####...', '....###....', '.....#.....', '....###....', '...#####...']
 };
 const bitSvg = name => { // 버튼 그림
@@ -259,9 +256,20 @@ function createBoard(canvas, getGame) {
     if (getGame().state(x, y) !== 1) return; const a = sx(x), b = sy(y), w = sx(x + 1) - a - gap, t = gap * 2;
     box(a, b, w, t, C.t4); box(a, b + w - t, w, t, C.t4); box(a, b, t, w, C.t4); box(a + w - t, b, t, w, C.t4);
   }
+  function tapes(color, k) {               // 경고띠: 가로와 세로 한 줄씩 그려 두고 다시 씀. k = 그릴 때의 칸 크기
+    const id = 'tape' + color + k; let s = sprites.get(id); if (s) return s;
+    const b = Math.max(3, Math.round(k * .3)), L = 10 * k + b, step = k * 10 / 12;
+    s = [[L, b], [b, L]].map(([w, h]) => {
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const c = cv.getContext('2d'); c.fillStyle = color; c.fillRect(0, 0, w, h); c.fillStyle = C.tape;
+      for (let v = 0; v < w + h; v += step) { c.beginPath(); c.moveTo(v, 0); c.lineTo(v + step / 2, 0); c.lineTo(v + step / 2 - h, h); c.lineTo(v - h, h); c.fill(); }
+      return cv;
+    });
+    sprites.set(id, s); return s;
+  }
   function crown(X, Y, X1, Y1, p, done) {  // 고난도 구역의 테두리와 별
-    const d = U / 16, c = done ? C.starDim : C.star, b = p * 2, m = (X + X1) / 2;
-    box(X - p, Y - p, X1 - X, b, c); box(X - p, Y1 - b, X1 - X, b, c); box(X - p, Y - p, b, Y1 - Y, c); box(X1 - b, Y - p, b, Y1 - Y + p, c);
+    const d = U / 16, m = (X + X1) / 2, w = X1 - X, h = Y1 - Y, b = Math.max(p * 2, Math.round(U * .3)), x = X - Math.round((p + b) / 2), y = Y - Math.round((p + b) / 2);
+    const [flat, tall] = tapes(done ? C.starDim : C.star, anim || busy ? 40 : Math.max(8, Math.round(U)));
+    g.drawImage(flat, x, y, w + b, b); g.drawImage(flat, x, y + h, w + b, b); g.drawImage(tall, x, y, b, h + b); g.drawImage(tall, x + w, y, b, h + b);
     box(m - 7.5 * d, Y - 7.5 * d, 15 * d, 13 * d, C.bg); put(done ? 'star' : 'starO', C.star, m, Y - d, d);
   }
   // 막 푼 구역: 테두리에 빛이 돌아 잠기고, 깃발이 차례로 빛나고, 통째로 떴다가 쿵 내려앉음 (고른 과정은 plan/clear-preview.html)

@@ -9,13 +9,13 @@
   <meta name="apple-mobile-web-app-title" content="MINE">
   <meta name="theme-color" content="#050c16">
   <link rel="manifest" href="manifest.json">
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=7">
-  <link rel="icon" type="image/png" href="apple-touch-icon.png?v=7">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=8">
+  <link rel="icon" type="image/png" href="apple-touch-icon.png?v=8">
   <title>MINE</title>
   <script>
     try { if (localStorage.getItem('zero.theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch (e) {}
     // 새 버전 스스로 받기 (다른 앱과 같은 방식): 올릴 때마다 APP_VERSION과 version.txt를 같이 올린다
-    const APP_VERSION = 7;
+    const APP_VERSION = 8;
     if (location.protocol === 'https:') (function () {
       const t0 = Date.now(), key = 'zero.updated';
       fetch('version.txt?t=' + t0, { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(txt => {
@@ -26,34 +26,45 @@
       }).catch(() => {});
     })();
   </script>
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
-  <div class="splash" id="splash" aria-hidden="true">
-    <svg viewBox="0 0 32 32" width="192" height="192" shape-rendering="crispEdges">
-      <g class="s-house"><path fill="var(--t4)" d="M14 11h4v1h-4zM13 12h6v1h-6zM12 13h8v1h-8zM11 14h10v1h-10zM10 15h12v1h-12zM9 16h14v1h-14zM8 17h16v1h-16zM7 18h18v1h-18zM6 19h20v1h-20zM8 20h16v8h-6v-6h-4v6h-6z"/><path fill="var(--t3)" d="M8 20h16v1h-16z"/></g>
-      <g class="s-flag"><path fill="var(--tx)" d="M15 3h2v9h-2z"/><path fill="var(--red)" d="M17 3h3v1h-3zM17 4h5v1h-5zM17 5h7v1h-7zM17 6h8v1h-8z"/><path fill="var(--red2)" d="M17 7h7v1h-7zM17 8h5v1h-5zM17 9h3v1h-3z"/></g>
-    </svg>
-    <b>MINE</b>
-  </div>
+  <div class="splash" id="splash" aria-hidden="true"><canvas id="splashArt"></canvas></div>
   <div class="app">
     <header>
       <div class="fields"><span id="fieldName">축구장</span><b id="fields">0.0</b></div>
       <div class="next"><span>다음 명소</span><div class="bar" id="bar"></div></div>
       <div class="xy" id="xy"></div>
     </header>
+    <div class="time" id="time" aria-label="플레이 시간"></div>
     <main><canvas id="board" aria-label="지뢰찾기 판"></canvas><div class="toast" id="toast" role="status"></div></main>
     <footer>
       <button id="homeBtn" type="button"></button>
-      <button id="themeBtn" type="button"></button>
-      <button id="soundBtn" type="button"></button>
       <button id="recordBtn" type="button"></button>
+      <button id="setBtn" type="button"></button>
     </footer>
   </div>
   <section class="record" id="record" hidden>
     <div class="record-top"><h1>기록</h1><button id="recordClose" type="button">닫기</button></div>
     <div class="record-body" id="recordBody"></div>
   </section>
+  <section class="record" id="settings" hidden>
+    <div class="record-top"><h1>설정</h1><button id="setClose" type="button">닫기</button></div>
+    <div class="record-body">
+      <h2 class="first">스킨</h2><div class="skins" id="skins" role="radiogroup" aria-label="스킨"></div>
+      <h2>화면</h2><div class="seg" id="segTheme"><button type="button" data-v="dark">밤</button><button type="button" data-v="light">낮</button></div>
+      <h2>소리</h2><div class="seg" id="segSound"><button type="button" data-v="on">켜기</button><button type="button" data-v="off">끄기</button></div>
+      <h2>저장</h2><p id="gWho" class="who" hidden></p><p id="gMsg" role="status"></p><button type="button" class="wide" id="gBtn"></button>
+    </div>
+  </section>
+  <div class="arrive" id="choose" role="dialog" aria-modal="true" aria-labelledby="chooseName" hidden>
+    <div class="arrive-box">
+      <h2 id="chooseName">어느 땅으로 할까요</h2>
+      <p>저장된 땅이 따로 있어요. 고르지 않은 땅은 게임에서 안 보여요</p>
+      <button id="hereBtn" type="button">이 기기의 땅 <b id="chooseHere"></b></button>
+      <button id="thereBtn" type="button">저장된 땅 <b id="chooseThere"></b></button>
+    </div>
+  </div>
   <div class="arrive" id="arrive" role="dialog" aria-modal="true" aria-labelledby="arriveName" hidden>
     <div class="arrive-box">
       <span>명소 도착</span>
@@ -63,11 +74,15 @@
       <button id="arriveGo" type="button">계속하기</button>
     </div>
   </div>
-  <script src="engine.js?v=7"></script>
-  <script src="landmarks.js?v=7"></script>
-  <script src="board.js?v=7"></script>
-  <script src="store.js?v=7"></script>
-  <script src="sound.js?v=7"></script>
-  <script src="main.js?v=7"></script>
+  <script src="engine.js?v=8"></script>
+  <script src="landmarks.js?v=8"></script>
+  <script src="board.js?v=8"></script>
+  <script src="skins.js?v=8"></script>
+  <script src="playtime.js?v=8"></script>
+  <script src="store.js?v=8"></script>
+  <script src="sound.js?v=8"></script>
+  <script src="cloud.js?v=8"></script>
+  <script src="main.js?v=8"></script>
+  <script src="splash.js?v=8"></script>
 </body>
 </html>

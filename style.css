@@ -39,6 +39,11 @@ footer button:active { color: var(--bg); background: var(--t4); }
 footer button:active span { color: var(--bg); }
 button:focus-visible { outline: 4px solid var(--t4); outline-offset: 2px; }
 
+.time { display: flex; justify-content: space-between; gap: 8px; padding: 5px 14px 6px; border-bottom: 2px solid var(--t2); white-space: nowrap; overflow: hidden; }
+.time b { font: inherit; color: var(--t4); }
+.time .over { background: var(--t4); color: var(--bg); padding: 0 6px; margin: 0 -6px; }
+.time .over b { color: var(--bg); }
+
 .record { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; }
 .record-top { display: flex; justify-content: space-between; align-items: center; padding: calc(env(safe-area-inset-top) + 12px) 18px 8px; border-bottom: 4px solid var(--t3); }
 .record h1 { font: 30px/1.2 Px14; color: var(--t4); }
@@ -70,19 +75,28 @@ button:focus-visible { outline: 4px solid var(--t4); outline-offset: 2px; }
 .arrive-box { width: 334px; max-width: calc(100% - 28px); background: var(--bg); border: 4px solid var(--t4); box-shadow: 8px 8px 0 var(--t3); padding: 24px 16px; display: flex; flex-direction: column; align-items: center; text-align: center; }
 #arriveArt { width: 264px; height: 192px; max-width: 100%; margin: 16px 0; }
 .arrive h2 { font: 30px/1.2 Px14; color: var(--t4); }
+.arrive p, .record p { word-break: keep-all; }
 .arrive p { margin: 10px 0 20px; }
 .arrive button { background: var(--t4); color: var(--bg); padding: 14px 28px; min-height: 48px; }
 .arrive button:active { background: var(--t3); }
 @media (max-width: 380px) { header { gap: 14px; padding-left: 14px; padding-right: 14px; } }
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
 
+/* 설정 화면 */
+.record h2.first { border: 0; margin: 0; padding-top: 2px; }
+.skins, .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.skins button { border: 4px solid var(--t2); padding: 8px 8px 6px; color: var(--lb); }
+.skins button[aria-checked=true] { border-color: var(--t4); color: var(--t4); }
+.skins canvas { width: 100%; height: auto; margin-bottom: 6px; image-rendering: auto; }
+.seg button { border: 4px solid var(--t2); min-height: 52px; color: var(--lb); }
+.seg button.on { background: var(--t4); border-color: var(--t4); color: var(--bg); }
+
+.wide { width: 100%; border: 4px solid var(--t4); min-height: 52px; color: var(--t4); }
+.wide:disabled { border-color: var(--t2); color: var(--lb); }
+.record .who { color: var(--t4); overflow-wrap: anywhere; margin-bottom: 4px; }
+#choose button { width: 100%; margin-top: 10px; } #choose b { color: var(--bg); font-size: 24px; margin-left: 6px; } #choose p { margin-bottom: 6px; }
+
 /* 시작 화면 */
-.splash { position: fixed; inset: 0; z-index: 9; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding-bottom: 40px; touch-action: none; }
-.splash b { font-size: 48px; line-height: 48px; letter-spacing: 4px; margin-right: -4px; animation: s-on .01s .85s both; }
-.s-house { animation: s-build .55s steps(17) .08s both; }
-.s-flag { animation: s-drop .16s steps(4) .68s both; }
+.splash { position: fixed; inset: 0; z-index: 9; background: var(--bg); touch-action: none; }
+.splash canvas { width: 100%; height: 100%; }
 .splash.out { opacity: 0; pointer-events: none; transition: opacity .15s steps(3); }
-@keyframes s-build { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0); } }
-@keyframes s-drop { from { transform: translateY(-8px); opacity: 0; } 25% { opacity: 1; } to { transform: none; opacity: 1; } }
-@keyframes s-on { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .splash * { animation: none !important; } }
