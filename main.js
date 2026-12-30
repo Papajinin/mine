@@ -36,7 +36,9 @@ const nextMark = n => LANDMARKS.findIndex(l => l.need > n);
 let shownXY = '';
 function drawXY() {
   const x = Math.round(board.view.x) + 0, y = Math.round(board.view.y) + 0, k = x + ',' + y;
-  if (k !== shownXY) { shownXY = k; $('xy').innerHTML = `<i>X</i><b>${x}</b><i>Y</i><b>${y}</b>`; }
+  if (k === shownXY) return; shownXY = k;
+  if (!$('xy').firstChild) $('xy').innerHTML = '<i>X</i><b></b><i>Y</i><b></b>';
+  const b = $('xy').querySelectorAll('b'); b[0].textContent = x; b[1].textContent = y;
 }
 function drawHead() {
   const n = game.stats.cleared, i = nextMark(n);
@@ -103,7 +105,7 @@ function after(events, was, at) { // 누른 뒤: 달라진 기록을 보고 축�
 $('arriveGo').onclick = () => { $('arrive').hidden = true; arrive(); };
 
 // ---------- 손동작: 톡 열기, 꾹 깃발, 밀기, 두 손가락 확대·축소 ----------
-const HOLD = 250, SLOP = 9, PINCH = 1.2; // 길게 누르는 시간(ms), 줌 속도
+const HOLD = 250, SLOP = 9, PINCH = 1.2, PAN = 1; // 길게 누르는 시간(ms), 줌 속도, 미는 속도
 const el = $('board'), fingers = new Map();
 let act = null, glide = 0;
 const spot = e => { const r = el.parentElement.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
@@ -112,7 +114,7 @@ function tapAt(p) {
   if (board.isMap()) { board.fly(c.x, c.y, ZHOME, () => { drawXY(); saveSoon(); }); return; } // 지도에서는 그곳으로 가기
   const was = { ...game.stats }; after(game.tap(c.x, c.y), was, c);
 }
-function flagAt(p) { if (board.isMap()) return; const c = board.cellAt(p.x, p.y), was = game.stats.mines; if (game.flag(c.x, c.y)) { if (mineGoal(game.stats.mines) > mineGoal(was)) toast(`찾은 지뢰 ${comma(mineGoal(game.stats.mines))}개`); board.flagged(c.x, c.y, game.state(c.x, c.y) === 2); if (sound.ready()) sound.play(game.state(c.x, c.y) === 2 ? 'flag' : 'unflag'); board.draw(); saveSoon(); } }
+function flagAt(p) { if (board.isMap()) return; const c = board.cellAt(p.x, p.y), was = game.stats.mines; if (game.flag(c.x, c.y)) { if (mineGoal(game.stats.mines) > mineGoal(was)) toast(`찾은 지뢰 ${comma(mineGoal(game.stats.mines))}개`); board.flagged(c.x, c.y, game.state(c.x, c.y) === 2); if (sound.ready()) game.state(c.x, c.y) === 2 ? sound.play('flag', 0, .08) : sound.play('unflag'); board.draw(); saveSoon(); } }
 function endHold() { if (act) clearTimeout(act.timer); board.press(null); }
 el.addEventListener('pointerdown', e => {
   if (!game) return; e.preventDefault(); cancelAnimationFrame(glide); board.stop(); board.moving(false);
@@ -121,10 +123,10 @@ el.addEventListener('pointerdown', e => {
   if (fingers.size === 1) {
     if (e.button === 2) { flagAt(p); act = { kind: 'done' }; return; }
     act = { kind: 'tap', p, last: p, t: performance.now(), v: { x: 0, y: 0 } };
-    if (!board.isMap()) { const c = board.cellAt(p.x, p.y); if (game.state(c.x, c.y) === 0) board.press(c); }
-    act.timer = setTimeout(() => { if (act && act.kind === 'tap') { act.kind = 'done'; board.press(null); flagAt(p); } }, HOLD);
+    if (!board.isMap()) { const c = board.cellAt(p.x, p.y); const s = game.state(c.x, c.y); if (game.canFlag(c.x, c.y)) board.press({ ...c, ms: HOLD, off: s === 2 }); }
+    act.timer = setTimeout(() => { if (act && act.kind === 'tap') { act.kind = 'done'; board.press(null, true); flagAt(p); } }, HOLD);
   } else if (fingers.size === 2) {
-    endHold(); board.moving(true); const [a, b] = [...fingers.values()];
+    endHold(); board.moving('zoom'); const [a, b] = [...fingers.values()];
     act = { kind: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y) || 1, z: board.view.z, v: 0, t: performance.now(), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
   }
 });
@@ -138,9 +140,9 @@ el.addEventListener('pointermove', e => {
     board.zoomTo(board.stretch(act.z * Math.pow((Math.hypot(a.x - b.x, a.y - b.y) || 1) / act.d, PINCH)), mid.x, mid.y);
     const k = Math.min(1, dt / 40); act.v += (Math.log(board.view.z / was) / dt - act.v) * k; act.t = now; drawXY(); return;
   }
-  if (act.kind === 'tap' && Math.hypot(p.x - act.p.x, p.y - act.p.y) > SLOP) { endHold(); board.moving(true); act.kind = 'pan'; act.last = p; act.t = performance.now(); }
+  if (act.kind === 'tap' && Math.hypot(p.x - act.p.x, p.y - act.p.y) > SLOP) { endHold(); board.moving('pan'); act.kind = 'pan'; act.last = p; act.t = performance.now(); }
   if (act.kind === 'pan') {
-    const now = performance.now(), dt = Math.max(1, now - act.t), dx = p.x - act.last.x, dy = p.y - act.last.y;
+    const now = performance.now(), dt = Math.max(1, now - act.t), dx = (p.x - act.last.x) * PAN, dy = (p.y - act.last.y) * PAN;
     board.pan(dx, dy); act.v = { x: act.v.x * .6 + dx / dt * .4, y: act.v.y * .6 + dy / dt * .4 }; act.last = p; act.t = now; drawXY();
   }
 });
@@ -151,7 +153,7 @@ function up(e, cancel) {
   if (a.kind === 'pinch') { // 한 손가락이 남으면 그 손가락으로 이어서 밀기
     const p = [...fingers.values()][0], still = performance.now() - a.t > 80; act = p ? { kind: 'pan', p, last: p, t: performance.now(), v: { x: 0, y: 0 } } : null;
     board.settle(a.mid.x, a.mid.y, still ? 0 : a.v, () => { drawXY(); saveSoon(); });
-    if (!p) board.moving(false); return;
+    board.moving(p ? 'pan' : false); return;
   }
   if (a.kind === 'pan') {
     act = null; let v = performance.now() - a.t < 60 ? a.v : { x: 0, y: 0 }, t = performance.now();
@@ -200,7 +202,7 @@ function openRecord() {
   $('recordBody').innerHTML = `
     <div class="big"><b>${soccer(s.cleared).toFixed(1)}</b><span>축구장</span></div>
     <canvas id="pitch" width="160" height="62"></canvas>
-    ${row('클리어한 구역', comma(s.cleared))}${row('찾은 지뢰', comma(s.mines))}${row('고난도 구역', comma(s.hard))}
+    ${row('연 타일', comma(s.opened))}${row('클리어한 구역', comma(s.cleared))}${row('찾은 지뢰', comma(s.mines))}${row('고난도 구역', comma(s.hard))}
     <h2>가장 멀리</h2>
     <div class="four">${[['동', s.east], ['서', s.west], ['남', s.south], ['북', s.north]].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
     <h2>세계 명소<span>${got}/${LANDMARKS.length}</span></h2>

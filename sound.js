@@ -34,8 +34,8 @@ const sound = (() => {
   const STEP = [196, 220, 247, 262, 294, 330, 349, 392, 440, 494];
   const LIST = {
     open(t, n) { if (n < 2) note(t, 196, .09, .34); else for (let i = 0; i < Math.min(n, 10); i++) note(t + i * .05, STEP[i], .1, .3); }, // 많이 열릴수록 길게, 10번까지
-    flag(t) { note(t, 262, .15, .55, 175); },
-    unflag(t) { note(t, 175, .14, .42, 131); },
+    flag(t) { note(t, 220, .24, .62, 74); note(t, 330, .06, .22, 180); thud(t, .15, .6); }, // 낮고 끝이 묵직한 "쿵"
+    unflag(t) { note(t, 156, .13, .36, 120); },
     mine(t) { note(t, 147, .32, .6, 65); thud(t, .3, .7); },
     clear(t) { [196, 247, 294, 392].forEach((f, i) => note(t + i * .11, f, i === 3 ? .4 : .16, .42)); },
     goal(t) { note(t, 196, .16, .42); note(t + .14, 294, .32, .42); },

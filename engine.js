@@ -16,7 +16,7 @@ function createGame(seed) {
   const S = RULES.size;
   const chunks = new Map();
   const dirty = new Set();       // 저장할 구역
-  const stats = { cleared: 0, mines: 0, hard: 0, east: 0, west: 0, north: 0, south: 0 };
+  const stats = { opened: 0, cleared: 0, mines: 0, hard: 0, east: 0, west: 0, north: 0, south: 0 };
   let events = [];
 
   const ckey = (sx, sy) => (sx + 100000) * 1000000 + (sy + 100000);
@@ -225,7 +225,7 @@ function createGame(seed) {
       const [x, y] = todo.pop();
       const s = state(x, y);
       if (s === 1 || s === 3 || mine(x, y)) continue;
-      setState(x, y, 1); cells.push([x, y]);
+      setState(x, y, 1); cells.push([x, y]); stats.opened++;
       touched.add(at(x, y));
       stats.east = Math.max(stats.east, x); stats.west = Math.max(stats.west, -x);
       stats.north = Math.max(stats.north, y); stats.south = Math.max(stats.south, -y);
@@ -271,6 +271,7 @@ function createGame(seed) {
       return done();
     },
     // 꾹: 깃발 꽂기·빼기. 터진 지뢰는 깃발로 바뀜 (진짜 지뢰라서 다시 빼지는 않음)
+    canFlag(x, y) { const s = state(x, y); return s === 3 || (s !== 1 && !at(x, y).cleared && !burst(x, y)); },
     flag(x, y) {
       const s = state(x, y), c = at(x, y);
       if (s === 3) { c.k[idx(x, y)] = 1; setState(x, y, 2); if (c.cleared) stats.mines++; return true; }
@@ -301,6 +302,7 @@ function createGame(seed) {
         for (let i = 0; i < S * S; i++) {
           if (c.cleared && c.m[i] && c.s[i] !== 3) stats.mines++;
           if (c.s[i] !== 1) continue;
+          stats.opened++;
           const x = c.sx * S + i % S, y = c.sy * S + Math.floor(i / S);
           stats.east = Math.max(stats.east, x); stats.west = Math.max(stats.west, -x);
           stats.north = Math.max(stats.north, y); stats.south = Math.max(stats.south, -y);

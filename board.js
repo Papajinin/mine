@@ -62,11 +62,12 @@ const SHAPES = (() => {
 })();
 
 function createBoard(canvas, getGame) {
-  const g = canvas.getContext('2d');
+  let g = canvas.getContext('2d', { alpha: false });
   const view = { x: 0, y: 0, z: ZHOME };   // 화면 한가운데의 칸 좌표, 칸 크기
   const calm = matchMedia('(prefers-reduced-motion: reduce)'), WAVE = 620;
   let W0 = 0, H0 = 0, D = 1, W = 0, H = 0; // 화면 크기(px), 화소 배율, 화소 크기
   let C = COLORS.dark, asked = false, press = null, fx = [], shake = 0, anim = null;
+  const DROP = 90; let planted = new Map(); // 깃발이 떨어지는 시간(ms), 지금 박히는 깃발
   let busy = false;                        // 손가락이 움직이는 중
   let U = 32, ox = 0, oy = 0;              // 이번에 그릴 칸 크기와 (0, 0) 자리 (화소)
   const sprites = new Map(), minis = new Map();
@@ -99,7 +100,7 @@ function createBoard(canvas, getGame) {
     if (W !== w || H !== h) { W = canvas.width = w; H = canvas.height = h; canvas.style.width = W0 + 'px'; canvas.style.height = H0 + 'px'; }
     draw();
   }
-  function setTheme(t) { C = COLORS[t]; sprites.clear(); minis.clear(); draw(); }
+  function setTheme(t) { C = COLORS[t]; sprites.clear(); minis.clear(); forget(); draw(); }
   function draw() { if (!asked) { asked = true; requestAnimationFrame(() => { asked = false; paint(); }); } }
 
   // ---------- 크기와 자리 ----------
@@ -141,6 +142,77 @@ function createBoard(canvas, getGame) {
       if (X > -m && Y > -m && X < W + m && Y < H + m) f(d, x, y, X, Y);
     }
   }
+  function sector(c, i, j, now, waves, opens) { // 구역 하나의 연 칸과 깃발
+    const game = getGame(), d = U / 16, gap = Math.max(1, Math.round(d)), h = U / 2;
+    const f = c.cleared && waves.find(w => w.c === c), num = c.n || (c.n = new Uint8Array(100));
+    if (c.cleared && !f) box(sx(i * 10), sy(j * 10 + 9), sx(i * 10 + 10) - sx(i * 10), sy(j * 10 - 1) - sy(j * 10 + 9), C.done);
+    if (c.cleared && !f && i === 0) box(sx(0), sy(j * 10 + 9), sx(1) - sx(0), sy(j * 10 - 1) - sy(j * 10 + 9), C.done0);
+    if (c.cleared && !f && j === 0) box(sx(i * 10), sy(0), sx(i * 10 + 10) - sx(i * 10), sy(-1) - sy(0), C.done0);
+    for (let q = 0; q < 100; q++) {
+      let st = c.s[q]; if (!st) continue;
+      const x = i * 10 + q % 10, y = j * 10 + Math.floor(q / 10), X = sx(x), X1 = sx(x + 1); if (X1 < 0 || X > W) continue;
+      const Y = sy(y), Y1 = sy(y - 1); if (Y1 < 0 || Y > H) continue;
+      const mx = ox + x * U + h - d / 2, my = oy - y * U + h - d / 2, home = x === 0 && y === 0, axis = x === 0 || y === 0;
+      if (st === 1 && !num[q]) num[q] = game.count(x, y) + 1; // 열린 칸의 숫자는 바뀌지 않으니 한 번만 셈
+      let done = c.cleared, glow = 0;
+      if (f) {                           // 구역을 푼 물결: 빛이 지나간 칸부터 흐려짐
+        const e = Math.hypot(x - f.x, y - f.y), r = Math.max(0, now - f.t) / WAVE * (f.far + 1.6); done = e < r - 1.5;
+        if (!done && e < r) { tile(X, Y, X1 - X - gap, Y1 - Y - gap, c.hard ? C.star : C.t4); if (st > 1) put(st === 2 ? 'flag' : 'mine', C.bg, mx, my, d); else if (home) put('home', C.bg, mx, my, d); else if (num[q] > 1) put('B' + (num[q] - 1), C.bg, mx, my, d); continue; }
+        if (!done && f.auto.has(x + ',' + y)) continue;
+        if (done) box(X, Y, X1 - X, Y1 - Y, axis ? C.done0 : C.done);
+      } else if (st === 1) {             // 누른 칸부터 차례로 열리고, 막 열린 칸은 잠깐 빛남
+        let wait = false;
+        for (const o of opens) { const t = o.at.get(x + ',' + y); if (t === undefined) continue; const e = now - o.t - t; if (e < 0) wait = true; else if (e < 190) glow = 1 - e / 190; }
+        if (wait) continue;
+      }
+      if (!done && st !== 2) {
+        const q = Math.round(glow * d * 1.8); tile(X + q, Y + q, X1 - X - gap - 2 * q, Y1 - Y - gap - 2 * q, axis ? C.cell0 : C.cell); // 눌렸던 칸이 올라옴
+        if (glow) { g.globalAlpha = glow * .45; tile(X + q, Y + q, X1 - X - gap - 2 * q, Y1 - Y - gap - 2 * q, C.t3); g.globalAlpha = 1; }
+      }
+      const pl = st === 2 && planted.get(x + ',' + y);
+      if (pl !== undefined && pl !== false) { // 위에서 떨어져 쿵 박히고, 칸이 살짝 내려앉았다 제자리로
+        const q = pl < DROP ? 1 : 1 - Math.min(1, (pl - DROP) / 190), v = Math.round(q * 1.6 * d);
+        if (q) tile(X + v, Y + v, X1 - X - gap - 2 * v, Y1 - Y - gap - 2 * v, C.t2);
+        if (pl >= DROP) put('flag', C.flag, mx, my + q * 1.8 * d, d); // 떨어지는 동안은 sparks에서 (다른 구역에 안 가리게)
+      } else if (st === 2) put('flag', done ? C.flagDim : C.flag, mx, my, d);
+      else if (st === 3) put('mine', done ? C.dim : C.t3, mx, my, d);
+      else if (home) put('home', C.t4, mx, my, d);
+      else if (num[q] > 1) put('B' + (num[q] - 1), done ? C.dim : C.num, mx, my, d);
+    }
+  }
+  // 구역 그림을 미리 만들어 둠: 밀거나 확대·축소할 때 수백 칸을 매번 다시 그리지 않게
+  //  near: 지금 크기 그대로 (밀 때), wide: 축소용 작은 그림
+  const wide = { k: 40, max: 50, map: new Map() }, near = { k: 0, max: 16, map: new Map() }; let warm = 0;
+  const forget = () => { wide.map.clear(); near.map.clear(); };
+  function picture(set, c, i, j) {
+    const old = set.map.get(c), cv = c.s.some(v => v) ? old && old.cv || document.createElement('canvas') : null, keep = [g, U, ox, oy, W, H, anim, busy], w = Math.round(set.k * 10);
+    if (cv) {
+      cv.width = cv.height = w; g = cv.getContext('2d'); U = set.k; W = H = w; ox = -i * 10 * U; oy = (j * 10 + 9) * U; anim = null; busy = false; planted = new Map();
+      sector(c, i, j, 0, [], []); [g, U, ox, oy, W, H, anim, busy] = keep;
+    }
+    const p = { rev: c.rev, cv }; set.map.delete(c); set.map.set(c, p);
+    if (set.map.size > set.max) set.map.delete(set.map.keys().next().value);
+    return p;
+  }
+  function fits() { return near.k && U / near.k > .8 && U / near.k < 1.25 ? near : U <= wide.k * 1.4 ? wide : null; }
+  function prepare() {                     // 쉬는 틈에 둘레 구역을 조금씩 미리 그려 둠
+    clearTimeout(warm); if (anim || busy || !getGame()) return;
+    const x = view.x / 10 - .45, y = view.y / 10 - .45, z = view.z * D, a = Math.ceil(W / z / 20 + .5), b = Math.ceil(H / z / 20 + .5); let n = 0, best = null, dist = 99;
+    if (view.z > 15 && near.k !== z) { near.k = z; near.map.clear(); near.max = Math.min(40, Math.floor(80e6 / (400 * z * z))); } // 80MB까지만
+    const look = (set, p, q) => {
+      for (let i = Math.round(x) - p; i <= Math.round(x) + p; i++) for (let j = Math.round(y) - q; j <= Math.round(y) + q; j++) {
+        const c = loaded(i, j); if (!c || (!c.rev && !c.saved)) continue; const o = set.map.get(c); if (o && o.rev === c.rev) continue;
+        n++; const r = Math.hypot(i - x, j - y); if (r < dist) { dist = r; best = [set, c, i, j]; }
+      }
+    };
+    if (near.k === z && (2 * a + 1) * (2 * b + 1) <= near.max) look(near, a, b);
+    if (!best) look(wide, 2, 4);
+    if (best) { picture(...best); warm = setTimeout(prepare, 24); return; }
+    n = 0; for (const c of getGame().chunks.values()) { // 지도용 그림도
+      const m = minis.get(c); if ((!c.rev && !c.saved) || (m && m.rev === c.rev)) continue;
+      mini(c); if (++n >= 12) { warm = setTimeout(prepare, 24); return; }
+    }
+  }
   function cells(now) {
     const game = getGame(), d = U / 16, gap = Math.max(1, Math.round(d)), h = U / 2;
     const waves = fx.filter(f => f.kind === 'wave'), opens = fx.filter(f => f.kind === 'open');
@@ -150,38 +222,21 @@ function createBoard(canvas, getGame) {
     box(sx(0), 0, sx(1) - sx(0), H, C.hid0); box(0, sy(0), W, sy(-1) - sy(0), C.hid0);
     for (let x = Math.floor(-ox / U); sx(x) < W + gap; x++) box(sx(x) - gap, 0, gap, H, C.grid);
     for (let y = Math.floor((oy - H) / U) - 1; sy(y) > -U; y++) box(0, sy(y) - gap, W, gap, C.grid);
-    if (press) box(sx(press.x), sy(press.y), sx(press.x + 1) - sx(press.x) - gap, sy(press.y - 1) - sy(press.y) - gap, C.t2);
+    planted = new Map(fx.filter(f => f.kind === 'plant').map(f => [f.x + ',' + f.y, now - f.t]));
+    if (press && game.state(press.x, press.y) === 0) { // 누른 칸은 살짝 들어감
+      const a = sx(press.x), b = sy(press.y), w = sx(press.x + 1) - a - gap, q = Math.round(d * (.8 + .9 * holding(now)));
+      box(a, b, w, w, C.bg); tile(a + q, b + q, w - 2 * q, w - 2 * q, C.t2);
+    }
     goals((n, x, y, X, Y) => { if (game.state(x, y) === 0) put('dia', C.num, X - d / 2, Y - d / 2, d); });
     // 연 칸과 깃발
-    sectors((i, j) => {
-      const c = loaded(i, j); if (!c) return;
-      const f = c.cleared && waves.find(w => w.c === c), num = c.n || (c.n = new Uint8Array(100));
-      if (c.cleared && !f) box(sx(i * 10), sy(j * 10 + 9), sx(i * 10 + 10) - sx(i * 10), sy(j * 10 - 1) - sy(j * 10 + 9), C.done);
-      if (c.cleared && !f && i === 0) box(sx(0), sy(j * 10 + 9), sx(1) - sx(0), sy(j * 10 - 1) - sy(j * 10 + 9), C.done0);
-      if (c.cleared && !f && j === 0) box(sx(i * 10), sy(0), sx(i * 10 + 10) - sx(i * 10), sy(-1) - sy(0), C.done0);
-      for (let q = 0; q < 100; q++) {
-        let st = c.s[q]; if (!st) continue;
-        const x = i * 10 + q % 10, y = j * 10 + Math.floor(q / 10), X = sx(x), X1 = sx(x + 1); if (X1 < 0 || X > W) continue;
-        const Y = sy(y), Y1 = sy(y - 1); if (Y1 < 0 || Y > H) continue;
-        const mx = ox + x * U + h - d / 2, my = oy - y * U + h - d / 2, home = x === 0 && y === 0, axis = x === 0 || y === 0;
-        if (st === 1 && !num[q]) num[q] = game.count(x, y) + 1; // 열린 칸의 숫자는 바뀌지 않으니 한 번만 셈
-        let done = c.cleared, glow = 0;
-        if (f) {                           // 구역을 푼 물결: 빛이 지나간 칸부터 흐려짐
-          const e = Math.hypot(x - f.x, y - f.y), r = Math.max(0, now - f.t) / WAVE * (f.far + 1.6); done = e < r - 1.5;
-          if (!done && e < r) { tile(X, Y, X1 - X - gap, Y1 - Y - gap, c.hard ? C.star : C.t4); if (st > 1) put(st === 2 ? 'flag' : 'mine', C.bg, mx, my, d); else if (home) put('home', C.bg, mx, my, d); else if (num[q] > 1) put('B' + (num[q] - 1), C.bg, mx, my, d); continue; }
-          if (!done && f.auto.has(x + ',' + y)) continue;
-          if (done) box(X, Y, X1 - X, Y1 - Y, axis ? C.done0 : C.done);
-        } else if (st === 1) {             // 누른 칸부터 차례로 열리고, 막 열린 칸은 잠깐 빛남
-          let wait = false;
-          for (const o of opens) { const t = o.at.get(x + ',' + y); if (t === undefined) continue; const e = now - o.t - t; if (e < 0) wait = true; else if (e < 170) glow = e < 60 ? 2 : 1; }
-          if (wait) continue;
-        }
-        if (!done && st !== 2) tile(X, Y, X1 - X - gap, Y1 - Y - gap, glow ? (glow > 1 ? C.t4 : C.t3) : axis ? C.cell0 : C.cell);
-        if (st === 2) put('flag', done ? C.flagDim : C.flag, mx, my, d);
-        else if (st === 3) put('mine', done ? C.dim : C.t3, mx, my, d);
-        else if (home) put('home', C.t4, mx, my, d);
-        else if (num[q] > 1) put('B' + (num[q] - 1), done ? C.dim : glow > 1 ? C.bg : C.num, mx, my, d);
+    const set = (anim || busy) && !fx.length && fits(); let make = 2;
+    sectors((i, j, X, Y, X1, Y1) => {
+      const c = loaded(i, j); if (!c || (!c.rev && !c.saved)) return;
+      if (set) { // 움직이는 중에는 구역을 통째로 그려 둔 그림을 씀
+        let p = set.map.get(c); if ((!p || p.rev !== c.rev) && make > 0) { make--; p = picture(set, c, i, j); }
+        if (p && p.rev === c.rev) { if (p.cv) g.drawImage(p.cv, X, Y, X1 - X, Y1 - Y); return; }
       }
+      sector(c, i, j, now, waves, opens);
     });
     goals((n, x, y, X, Y) => { if (game.state(x, y) !== 1) return; const a = sx(x), b = sy(y), w = sx(x + 1) - a - gap, t = gap * 2; // 지나간 목표: 그 칸에 테두리
       box(a, b, w, t, C.t4); box(a, b + w - t, w, t, C.t4); box(a, b, t, w, C.t4); box(a + w - t, b, t, w, C.t4); });
@@ -197,17 +252,30 @@ function createBoard(canvas, getGame) {
   }
 
   // ---------- 효과 ----------
-  function ring(X, Y, r, p, c) { r = Math.round(r); X = Math.round(X); Y = Math.round(Y); box(X - r, Y - r, r * 2, p, c); box(X - r, Y + r - p, r * 2, p, c); box(X - r, Y - r, p, r * 2, c); box(X + r - p, Y - r, p, r * 2, c); }
+  const holding = now => press && press.ms ? clamp((now - press.t - 70) / (press.ms - 70), 0, 1) : 0; // 꾹 누른 정도 (짧은 톡에는 안 나오게 70ms 뒤부터)
+  const squeeze = p => press.off ? .6 + p * .8 : 1.55 - p * 1; // 꽂을 때는 조여 들고, 뽑을 때는 벌어짐
+  function grip(now) { // 꾹 누르는 동안 손가락 둘레의 테두리
+    const p = holding(now); if (!p) return; const u = U / 16;
+    g.globalAlpha = .25 + .75 * p; ring(ox + (press.x + .5) * U, oy - (press.y - .5) * U, U * squeeze(p), Math.max(1, Math.round((1.2 + 2 * p) * u)), press.off ? C.flagDim : C.flag); g.globalAlpha = 1;
+  }
+  function ring(X, Y, r, p, c) { r = Math.round(r); g.strokeStyle = c; g.lineWidth = p; g.strokeRect(Math.round(X) - r + p / 2, Math.round(Y) - r + p / 2, r * 2 - p, r * 2 - p); }
   function sparks(now) {
     const z = U, u = U / 16, rnd = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
     for (const f of fx) {
       const e = now - f.t, t = e / 1000, X = ox + (f.x + .5) * U, Y = oy - (f.y - .5) * U; if (e < 0) continue;
-      if (f.kind === 'ring') {             // 칸 둘레로 살짝 퍼지는 테두리 (깃발을 뺄 때는 안으로 모임)
-        const p = Math.min(1, e / 240), q = f.back ? 1 - p : 1 - (1 - p) * (1 - p); g.globalAlpha = 1 - p * p;
+      if (f.kind === 'ring') {             // 한 칸만 열릴 때 칸 둘레로 살짝 퍼지는 테두리
+        const p = Math.min(1, e / 240), q = 1 - (1 - p) * (1 - p); g.globalAlpha = .8 * (1 - p * p);
         ring(X, Y, z * (.55 + q * .7), Math.max(1, Math.round(2 * u)), C[f.color]); g.globalAlpha = 1;
-      } else if (f.kind === 'flag') {      // 깃발이 손가락 위로 크게 솟았다 내려와 꽂힘
-        const p = e < 60 ? e / 60 : e < 170 ? 1 : Math.max(0, 1 - (e - 170) / 110), n = (1 + 2 * p) * u;
-        if (e < 280) put('flag', C.flag, X, Math.max(5 * n + 4 * D, Y - p * z * 2.3), n); // 맨 위에서도 안 잘리게
+      } else if (f.kind === 'loose') {     // 꾹 누르다 만 테두리가 풀림
+        const p = Math.min(1, e / 130); g.globalAlpha = f.a * (1 - p); ring(X, Y, z * (f.r + p * .35), Math.max(1, Math.round(2 * u)), C[f.color]); g.globalAlpha = 1;
+      } else if (f.kind === 'lift') {      // 깃발을 뽑음
+        const p = Math.min(1, e / 150); g.globalAlpha = 1 - p; put('flag', C.flag, X - u / 2, Y - u / 2 - p * z * .7, u); g.globalAlpha = 1;
+      } else if (f.kind === 'plant' && e < DROP) { // 위에서 떨어짐
+        const p = e / DROP; ring(X - u / 2, Y - u / 2, z * .55, Math.max(1, Math.round(3.2 * u)), C.flag); put('flag', C.flag, X - u / 2, Y - u / 2 - (1 - p * p) * z * 1.9, u * (1.9 - .9 * p * p));
+      } else if (f.kind === 'plant') { // 박히는 순간: 칸 테두리가 굵게 닫히고 흙이 낮게 튐
+        const p = Math.min(1, (e - DROP) / 200); g.globalAlpha = 1 - p; ring(X - u / 2, Y - u / 2, z * .56, Math.max(1, Math.round(3 * u * (1 - p * .5))), C.flag);
+        for (let i = 0; i < 6; i++) { const v = i % 2 ? 1 : -1, q = (2.4 - i * .25) * u; box(X + v * z * (.3 + p * (.45 + i * .1)) - q / 2, Y + z * (.42 - Math.sin(p * 3.14) * (.1 + i * .03)) - q / 2, q, q, C.t3); }
+        g.globalAlpha = 1;
       } else if (f.kind === 'boom') {
         if (e < 70) { box(X - z / 2, Y - z / 2, z - u, z - u, C.num); continue; }
         for (let i = 0; i < 18; i++) {
@@ -271,21 +339,26 @@ function createBoard(canvas, getGame) {
     if (!W || !getGame()) return;
     const now = performance.now(); fx = fx.filter(f => now - f.t < f.len);
     U = view.z * D; ox = W / 2 - (view.x + .5) * U; oy = H / 2 + (view.y - .5) * U;
-    if (!anim && !busy) { ox = Math.round(ox); oy = Math.round(oy); } // 멈췄을 때는 화소에 딱 맞춰 또렷하게
+    if (!anim && busy !== 'zoom') { ox = Math.round(ox); oy = Math.round(oy); } // 멈췄을 때는 화소에 딱 맞춰 또렷하게
     const far = clamp((15 - view.z) / 5, 0, 1); // 0 게임, 1 지도
     const move = shake && [[4, 2], [-4, -2], [3, -2], [-3, 2], [2, 0], [-1, 0]][Math.floor((now - shake) / 35)];
     if (move) g.setTransform(1, 0, 0, 1, move[0] * 2 * D, move[1] * 2 * D); else shake = 0;
-    if (far < 1) { cells(now); if (fx.length) sparks(now); }
+    if (far < 1) { cells(now); if (fx.length) sparks(now); if (press) grip(now); }
     g.setTransform(1, 0, 0, 1, 0, 0);
     if (far) map(far);
-    if (fx.length || shake) draw();
+    if (fx.length || shake || (press && press.ms)) draw(); else { clearTimeout(warm); if (!anim && !busy) warm = setTimeout(prepare, 250); }
   }
   const add = f => { if (!calm.matches) { fx.push({ t: performance.now(), ...f }); draw(); } };
   return {
     view, draw, resize, setTheme, zoomTo, stretch, settle, fly, stop,
     moving(v) { if (busy !== v) { busy = v; draw(); } }, // 손가락이 움직이는 중
     isMap: () => view.z < 12,
-    press(p) { press = p; draw(); },
+    // 누르기 시작: { x, y, ms: 꾹까지 걸리는 시간, off: 뽑는 중 }. 손을 떼면 press(null), 꾹이 다 되면 press(null, true)
+    press(p, full) {
+      const now = performance.now(), k = holding(now);
+      if (!p && press && !full && k > .05) add({ kind: 'loose', x: press.x, y: press.y, r: squeeze(k), a: .25 + .75 * k, color: press.off ? 'flagDim' : 'flag', len: 130 });
+      press = p ? { ...p, ms: calm.matches ? 0 : p.ms, t: now } : null; draw();
+    },
     // 구역을 다 풂: (x, y)에 가장 가까운 칸부터 물결
     wave(e, x, y) {
       const X = e.sx * 10, Y = e.sy * 10, near = (v, a) => Math.max(a, Math.min(a + 9, v)); x = near(x, X); y = near(y, Y);
@@ -296,11 +369,11 @@ function createBoard(canvas, getGame) {
     pole(x, y) { add({ kind: 'pole', x, y, len: 2100 }); },
     // 새로 열린 칸들: (x, y)에서 가까운 칸부터
     open(cells, x, y) {
-      if (cells.length === 1) { add({ kind: 'ring', x, y, color: 't4', len: 270 }); add({ kind: 'open', at: new Map([[cells[0].join(), 0]]), len: 200 }); return; }
+      if (cells.length === 1) { add({ kind: 'ring', x, y, color: 't3', len: 240 }); add({ kind: 'open', at: new Map([[cells[0].join(), 0]]), len: 200 }); return; }
       const far = Math.max(1, ...cells.map(([a, b]) => Math.hypot(a - x, b - y))), all = Math.min(cells.length, 10) * 36;
       add({ kind: 'open', at: new Map(cells.map(([a, b]) => [a + ',' + b, Math.hypot(a - x, b - y) / far * all])), len: all + 200 });
     },
-    flagged(x, y, on) { add({ kind: 'ring', x, y, color: on ? 'flag' : 'flagDim', back: !on, len: 270 }); if (on) add({ kind: 'flag', x, y, len: 280 }); },
+    flagged(x, y, on) { add({ kind: on ? 'plant' : 'lift', x, y, len: on ? DROP + 210 : 150 }); },
     effects: kind => kind ? fx.filter(f => f.kind === kind).length : fx.length,
     // 화면 위치(px) → 칸
     cellAt(px, py) { return { x: Math.floor(view.x + .5 + (px - W0 / 2) / view.z), y: Math.ceil(view.y - .5 - (py - H0 / 2) / view.z) }; },
