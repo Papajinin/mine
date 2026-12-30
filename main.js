@@ -22,8 +22,8 @@ function saveNow() {
   clearTimeout(saveTimer);
   if (!game) return Promise.resolve();
   if (!store) { warn(); return Promise.resolve(); }
-  const list = [...game.dirty]; game.dirty.clear();
-  const meta = { v: 1, seed: game.seed, view: { x: board.view.x, y: board.view.y, z: Math.max(ZMIN, Math.min(ZMAX, board.view.z)) } };
+  const list = [...game.dirty], at = tour || board.view; game.dirty.clear(); // 구역을 보러 간 사이에는 돌아갈 자리를 저장
+  const meta = { v: 1, seed: game.seed, view: { x: at.x, y: at.y, z: Math.max(ZMIN, Math.min(ZMAX, at.z)) } };
   saving = store.save(meta, list.map(c => [c.sx, c.sy, game.pack(c)])).then(() => { list.forEach(c => { c.saved = true; }); warned = false; })
     .catch(() => { list.forEach(c => game.dirty.add(c)); warn(); });
   return saving;
@@ -57,6 +57,24 @@ function nextToast() {
   el.textContent = t; el.classList.add('show');
   setTimeout(() => { el.classList.remove('show'); setTimeout(nextToast, 200); }, 1900);
 }
+// 푼 구역이 화면에 다 안 보이면: 물러나서 효과를 다 보여 주고 하던 자리로 돌아옴 (고른 과정은 plan/zoom-clear-preview.html)
+const AWAY = 380, SHOW = 1720; // 물러나는 시간, 효과를 보는 시간(ms). 고난도는 별 때문에 조금 더
+let tour = null;               // { x, y, z: 돌아갈 곳, timer, back: 돌아오는 중 }
+function showSectors(list) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  const r = $('board').parentElement.getBoundingClientRect(), v = board.view, a = r.width / 2 / v.z + .6, b = r.height / 2 / v.z + .6;
+  const X = list.map(e => e.sx * 10), Y = list.map(e => e.sy * 10), x0 = Math.min(...X) - .5, x1 = Math.max(...X) + 9.5, y0 = Math.min(...Y) - .5, y1 = Math.max(...Y) + 9.5;
+  if (x0 >= v.x - a && x1 <= v.x + a && y0 >= v.y - b && y1 <= v.y + b) return false; // 이미 다 보임
+  dropTour(); tour = { x: v.x, y: v.y, z: v.z, back: false };
+  board.fly((x0 + x1) / 2, (y0 + y1) / 2, Math.max(15, Math.min(v.z, r.width / (x1 - x0 + 1.3), r.height / (y1 - y0 + 1.3))));
+  tour.timer = setTimeout(comeBack, AWAY + SHOW + (list.some(e => e.hard) ? 360 : 0));
+  return true;
+}
+function comeBack() {
+  const h = tour; if (!h || h.back) return; h.back = true; clearTimeout(h.timer);
+  board.fly(h.x, h.y, h.z, () => { if (tour !== h) return; tour = null; Object.assign(board.view, { x: h.x, y: h.y, z: h.z }); board.draw(); drawXY(); saveSoon(); });
+}
+function dropTour() { if (tour) { clearTimeout(tour.timer); tour = null; } }
 const marksPassed = []; // 도착 화면을 기다리는 명소
 function arrive() {
   if (!marksPassed.length || !$('arrive').hidden) return;
@@ -82,11 +100,12 @@ const hardGoal = n => n >= 10 ? Math.floor(n / 10) * 10 : n >= 5 ? 5 : n >= 1 ? 
 function after(events, was, at) { // 누른 뒤: 달라진 기록을 보고 축하. at = 누른 칸
   const now = game.stats, has = t => events.some(e => e.type === t), n = events.reduce((a, e) => a + (e.type === 'open' ? e.n : 0), 0);
   if (has('boom')) sound.play('mine'); else if (n && !has('goal')) sound.play('open', has('cleared') ? 1 : n);
-  if (has('cleared')) sound.play('clear', events.some(e => e.type === 'cleared' && e.hard) ? 1 : 0);
-  if (has('goal')) sound.play('goal', 0, has('cleared') ? 1.9 : has('boom') ? .8 : 0);
+  const cleared = events.filter(e => e.type === 'cleared'), wait = at && cleared.length && showSectors(cleared) ? AWAY : 0;
+  if (has('cleared')) sound.play('clear', cleared.some(e => e.hard) ? 1 : 0, wait / 1000);
+  if (has('goal')) sound.play('goal', 0, has('cleared') ? 1.9 + wait / 1000 : has('boom') ? .8 : 0);
   const opened = [];
   for (const e of events) {
-    if (e.type === 'cleared') board.clear(e, at ? at.x : e.sx * 10 + 5, at ? at.y : e.sy * 10 + 5);
+    if (e.type === 'cleared') board.clear(e, at ? at.x : e.sx * 10 + 5, at ? at.y : e.sy * 10 + 5, wait);
     if (e.type === 'open' && at) opened.push(...e.cells);
     if (e.type === 'boom') board.boom(e.x, e.y);
     if (e.type === 'goal') board.pole(e.x, e.y), toast(`(${e.x}, ${e.y}) 도착`);
@@ -99,7 +118,7 @@ function after(events, was, at) { // 누른 뒤: 달라진 기록을 보고 축�
     if (hardGoal(now.hard) > hardGoal(was.hard)) toast(`고난도 구역 ${hardGoal(now.hard)}개`);
     if (mineGoal(now.mines) > mineGoal(was.mines)) toast(`찾은 지뢰 ${comma(mineGoal(now.mines))}개`);
     LANDMARKS.forEach((l, i) => { if (was.cleared < l.need && now.cleared >= l.need) marksPassed.push(i); });
-    if (marksPassed.length) setTimeout(arrive, 1800);
+    if (marksPassed.length) setTimeout(arrive, wait ? 2950 : 1800);
   }
   drawHead(); board.draw(); saveSoon();
 }
@@ -118,9 +137,11 @@ function tapAt(p) {
 function flagAt(p) { if (board.isMap()) return; const c = board.cellAt(p.x, p.y), was = game.stats.mines; if (game.flag(c.x, c.y)) { if (mineGoal(game.stats.mines) > mineGoal(was)) toast(`찾은 지뢰 ${comma(mineGoal(game.stats.mines))}개`); board.flagged(c.x, c.y, game.state(c.x, c.y) === 2); if (sound.ready()) game.state(c.x, c.y) === 2 ? sound.play('flag', 0, .08) : sound.play('unflag'); board.draw(); saveSoon(); } }
 function endHold() { if (act) clearTimeout(act.timer); board.press(null); }
 el.addEventListener('pointerdown', e => {
-  if (!game) return; e.preventDefault(); cancelAnimationFrame(glide); board.stop(); board.moving(false);
+  if (!game) return; e.preventDefault(); cancelAnimationFrame(glide);
   try { el.setPointerCapture(e.pointerId); } catch (x) {}
   const p = spot(e); fingers.set(e.pointerId, p);
+  if (tour) { act = { kind: 'done' }; if (tour.back) board.stop(); else comeBack(); return; } // 구역을 보는 중에 누르면 바로 돌아옴 (칸은 안 열림)
+  board.stop(); board.moving(false);
   if (fingers.size === 1) {
     if (e.button === 2) { flagAt(p); act = { kind: 'done' }; return; }
     act = { kind: 'tap', p, last: p, t: performance.now(), v: { x: 0, y: 0 } };
@@ -168,7 +189,7 @@ el.addEventListener('pointercancel', e => up(e, true));
 el.addEventListener('contextmenu', e => e.preventDefault());
 let wheel = 0, wheelTo = 0, wheelAt = 0;
 el.addEventListener('wheel', e => {
-  if (!game) return; e.preventDefault(); clearTimeout(wheel); cancelAnimationFrame(glide); board.stop();
+  if (!game) return; e.preventDefault(); if (tour) return; clearTimeout(wheel); cancelAnimationFrame(glide); board.stop();
   const p = spot(e), d = Math.max(-120, Math.min(120, e.deltaMode ? e.deltaY * 30 : e.deltaY));
   const now = performance.now(); wheelTo = Math.max(ZMIN, Math.min(ZMAX, (now - wheelAt < 250 ? wheelTo : board.view.z) * Math.exp(-d * (e.ctrlKey ? .012 : .004)))); wheelAt = now;
   if (Math.abs(d) < 30) { board.zoomTo(wheelTo, p.x, p.y); drawXY(); wheel = setTimeout(saveSoon, 140); } // 트랙패드는 그대로, 마우스 휠은 한 칸씩 끊기므로 이어 줌
@@ -179,7 +200,7 @@ el.addEventListener('wheel', e => {
 // ---------- 아래 버튼 ----------
 $('homeBtn').innerHTML = bitSvg('home') + '<span>집</span>';
 $('recordBtn').innerHTML = bitSvg('cup') + '<span>기록</span>';
-$('homeBtn').onclick = () => { cancelAnimationFrame(glide); board.stop(); board.fly(0, 0, ZHOME, () => { drawXY(); saveSoon(); }); };
+$('homeBtn').onclick = () => { dropTour(); cancelAnimationFrame(glide); board.stop(); board.fly(0, 0, ZHOME, () => { drawXY(); saveSoon(); }); };
 $('themeBtn').onclick = () => applyTheme(theme === 'dark' ? 'light' : 'dark');
 function drawSound() { const on = sound.isOn(); $('soundBtn').innerHTML = bitSvg(on ? 'sound' : 'mute') + '<span>소리</span>'; $('soundBtn').setAttribute('aria-label', on ? '소리 끄기' : '소리 켜기'); $('soundBtn').classList.toggle('dim', !on); }
 $('soundBtn').onclick = () => { if (sound.toggle()) sound.play('flag'); drawSound(); };

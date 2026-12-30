@@ -280,7 +280,7 @@ function createBoard(canvas, getGame) {
     sector(f.c, i, j, now, f, opens);
     goals((n, x, y) => { if (Math.floor(x / 10) === i && Math.floor(y / 10) === j) passed(x, y, gap); });
     if (f.hard) crown(X, Y, X1, Y1, p, hit > 80); else { box(X - p, Y - p, w + p, p, C.line); box(X - p, Y1 - p, w + p, p, C.line); box(X - p, Y - p, p, h + p, C.line); box(X1 - p, Y - p, p, h + p, C.line); }
-    if (e < MARCH) around(f, e / MARCH, X - p / 2, Y - p / 2, w, h, p, color);
+    if (e < 0) { /* 화면이 물러나는 중 */ } else if (e < MARCH) around(f, e / MARCH, X - p / 2, Y - p / 2, w, h, p, color);
     else if (hit < 0) { g.strokeStyle = color; g.lineWidth = p * ((f.hard ? 2 : 1.5) + 2 * clamp(1 - (e - MARCH) / 220, 0, 1)); g.strokeRect(X - p / 2, Y - p / 2, w, h); }
     g.restore();
   }
@@ -409,14 +409,14 @@ function createBoard(canvas, getGame) {
       if (!p && press && !full && k > .05) add({ kind: 'loose', x: press.x, y: press.y, r: squeeze(k), a: .25 + .75 * k, color: press.off ? 'flagDim' : 'flag', len: 130 });
       press = p ? { ...p, ms: calm.matches ? 0 : p.ms, t: now } : null; draw();
     },
-    // 구역을 다 풂. (x, y) = 마지막에 누른 칸
-    clear(e, x, y) {
+    // 구역을 다 풂. (x, y) = 마지막에 누른 칸, wait = 화면이 물러나는 동안 기다리는 시간(ms)
+    clear(e, x, y, wait = 0) {
       const c = getGame().chunk(e.sx, e.sy); x = clamp(x - e.sx * 10, 0, 9); y = clamp(y - e.sy * 10, 0, 9);
       const L = []; for (let q = 0; q < 100; q++) if (c.s[q] > 1) L.push([q, Math.hypot(q % 10 - x, Math.floor(q / 10) - y)]);
       L.sort((a, b) => a[1] - b[1]);
       const a = (x + .5) / 10, b = (9.5 - y) / 10, near = Math.min(a, 1 - a, b, 1 - b); // 둘레 위의 자리: 0~1 위, 1~2 오른쪽, 2~3 아래, 3~4 왼쪽
       const edge = near === b ? a : near === 1 - a ? 1 + b : near === 1 - b ? 3 - a : 4 - b;
-      add({ kind: 'clear', c, hard: e.hard, x: e.sx * 10 + x, y: e.sy * 10 + y, edge, order: new Map(L.map(([q], n) => [q, n / Math.max(1, L.length - 1)])), auto: new Set(e.auto), len: e.hard ? 2080 : 1720 });
+      add({ kind: 'clear', t: performance.now() + wait, c, hard: e.hard, x: e.sx * 10 + x, y: e.sy * 10 + y, edge, order: new Map(L.map(([q], n) => [q, n / Math.max(1, L.length - 1)])), auto: new Set(e.auto), len: e.hard ? 2080 : 1720 });
     },
     boom(x, y) { if (!calm.matches) shake = performance.now(); add({ kind: 'boom', x, y, len: 640 }); },
     pole(x, y) { add({ kind: 'pole', x, y, len: 2100 }); },
