@@ -23,7 +23,7 @@ function saveNow() {
   if (!game) return Promise.resolve();
   if (!store) { warn(); return Promise.resolve(); }
   const list = [...game.dirty]; game.dirty.clear();
-  const meta = { v: 1, seed: game.seed, view: { x: board.view.x, y: board.view.y, zi: board.view.zi } };
+  const meta = { v: 1, seed: game.seed, view: { x: board.view.x, y: board.view.y, z: Math.max(ZMIN, Math.min(ZMAX, board.view.z)) } };
   saving = store.save(meta, list.map(c => [c.sx, c.sy, game.pack(c)])).then(() => { list.forEach(c => { c.saved = true; }); warned = false; })
     .catch(() => { list.forEach(c => game.dirty.add(c)); warn(); });
   return saving;
@@ -109,13 +109,13 @@ let act = null, glide = 0;
 const spot = e => { const r = el.parentElement.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
 function tapAt(p) {
   const c = board.cellAt(p.x, p.y);
-  if (board.isMap()) { board.fly(c.x, c.y, 5, () => { drawXY(); saveSoon(); }); return; } // 지도에서는 그곳으로 가기
+  if (board.isMap()) { board.fly(c.x, c.y, ZHOME, () => { drawXY(); saveSoon(); }); return; } // 지도에서는 그곳으로 가기
   const was = { ...game.stats }; after(game.tap(c.x, c.y), was, c);
 }
 function flagAt(p) { if (board.isMap()) return; const c = board.cellAt(p.x, p.y), was = game.stats.mines; if (game.flag(c.x, c.y)) { if (mineGoal(game.stats.mines) > mineGoal(was)) toast(`찾은 지뢰 ${comma(mineGoal(game.stats.mines))}개`); board.flagged(c.x, c.y, game.state(c.x, c.y) === 2); if (sound.ready()) sound.play(game.state(c.x, c.y) === 2 ? 'flag' : 'unflag'); board.draw(); saveSoon(); } }
 function endHold() { if (act) clearTimeout(act.timer); board.press(null); }
 el.addEventListener('pointerdown', e => {
-  if (!game) return; e.preventDefault(); cancelAnimationFrame(glide); board.stop();
+  if (!game) return; e.preventDefault(); cancelAnimationFrame(glide); board.stop(); board.moving(false);
   try { el.setPointerCapture(e.pointerId); } catch (x) {}
   const p = spot(e); fingers.set(e.pointerId, p);
   if (fingers.size === 1) {
@@ -124,8 +124,8 @@ el.addEventListener('pointerdown', e => {
     if (!board.isMap()) { const c = board.cellAt(p.x, p.y); if (game.state(c.x, c.y) === 0) board.press(c); }
     act.timer = setTimeout(() => { if (act && act.kind === 'tap') { act.kind = 'done'; board.press(null); flagAt(p); } }, HOLD);
   } else if (fingers.size === 2) {
-    endHold(); const [a, b] = [...fingers.values()];
-    act = { kind: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y) || 1, r: board.real(), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+    endHold(); board.moving(true); const [a, b] = [...fingers.values()];
+    act = { kind: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y) || 1, z: board.view.z, v: 0, t: performance.now(), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
   }
 });
 el.addEventListener('pointermove', e => {
@@ -134,9 +134,11 @@ el.addEventListener('pointermove', e => {
   if (act.kind === 'pinch' && fingers.size >= 2) {
     const [a, b] = [...fingers.values()], mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     board.pan(mid.x - act.mid.x, mid.y - act.mid.y); act.mid = mid;
-    board.zoomTo(act.r * Math.pow(Math.hypot(a.x - b.x, a.y - b.y) / act.d, PINCH), mid.x, mid.y); drawXY(); return;
+    const was = board.view.z, now = performance.now(), dt = Math.max(1, now - act.t);
+    board.zoomTo(board.stretch(act.z * Math.pow((Math.hypot(a.x - b.x, a.y - b.y) || 1) / act.d, PINCH)), mid.x, mid.y);
+    const k = Math.min(1, dt / 40); act.v += (Math.log(board.view.z / was) / dt - act.v) * k; act.t = now; drawXY(); return;
   }
-  if (act.kind === 'tap' && Math.hypot(p.x - act.p.x, p.y - act.p.y) > SLOP) { endHold(); act.kind = 'pan'; act.last = p; act.t = performance.now(); }
+  if (act.kind === 'tap' && Math.hypot(p.x - act.p.x, p.y - act.p.y) > SLOP) { endHold(); board.moving(true); act.kind = 'pan'; act.last = p; act.t = performance.now(); }
   if (act.kind === 'pan') {
     const now = performance.now(), dt = Math.max(1, now - act.t), dx = p.x - act.last.x, dy = p.y - act.last.y;
     board.pan(dx, dy); act.v = { x: act.v.x * .6 + dx / dt * .4, y: act.v.y * .6 + dy / dt * .4 }; act.last = p; act.t = now; drawXY();
@@ -146,30 +148,35 @@ function up(e, cancel) {
   if (!fingers.delete(e.pointerId) || !act) return;
   const a = act;
   if (a.kind === 'tap') { endHold(); act = null; if (!cancel) tapAt(a.p); return; }
-  if (a.kind === 'pinch') { act = { kind: 'done' }; board.settle(a.mid.x, a.mid.y, () => { drawXY(); saveSoon(); }); }
+  if (a.kind === 'pinch') { // 한 손가락이 남으면 그 손가락으로 이어서 밀기
+    const p = [...fingers.values()][0], still = performance.now() - a.t > 80; act = p ? { kind: 'pan', p, last: p, t: performance.now(), v: { x: 0, y: 0 } } : null;
+    board.settle(a.mid.x, a.mid.y, still ? 0 : a.v, () => { drawXY(); saveSoon(); });
+    if (!p) board.moving(false); return;
+  }
   if (a.kind === 'pan') {
     act = null; let v = performance.now() - a.t < 60 ? a.v : { x: 0, y: 0 }, t = performance.now();
-    const go = n => { const dt = Math.min(40, n - t); t = n; if (Math.hypot(v.x, v.y) < .03) { saveSoon(); return; } board.pan(v.x * dt, v.y * dt); drawXY(); const k = Math.pow(.994, dt); v = { x: v.x * k, y: v.y * k }; glide = requestAnimationFrame(go); };
+    const go = n => { const dt = Math.min(40, n - t); t = n; if (Math.hypot(v.x, v.y) < .02) { board.moving(false); saveSoon(); return; } board.pan(v.x * dt, v.y * dt); drawXY(); const k = Math.pow(.994, dt); v = { x: v.x * k, y: v.y * k }; glide = requestAnimationFrame(go); };
     glide = requestAnimationFrame(go);
   }
-  if (!fingers.size) act = null;
+  if (!fingers.size) { act = null; if (a.kind !== 'pan') board.moving(false); }
 }
 el.addEventListener('pointerup', e => up(e, false));
 el.addEventListener('pointercancel', e => up(e, true));
 el.addEventListener('contextmenu', e => e.preventDefault());
-let wheel = 0; // 마우스 휠: 돌리는 만큼 이어서 커지고, 멈추면 또렷한 크기로
+let wheel = 0, wheelTo = 0, wheelAt = 0;
 el.addEventListener('wheel', e => {
   if (!game) return; e.preventDefault(); clearTimeout(wheel); cancelAnimationFrame(glide); board.stop();
   const p = spot(e), d = Math.max(-120, Math.min(120, e.deltaMode ? e.deltaY * 30 : e.deltaY));
-  board.zoomTo(board.real() * Math.exp(-d * (e.ctrlKey ? .012 : .004)), p.x, p.y); drawXY();
-  wheel = setTimeout(() => board.settle(p.x, p.y, () => { drawXY(); saveSoon(); }), 140);
+  const now = performance.now(); wheelTo = Math.max(ZMIN, Math.min(ZMAX, (now - wheelAt < 250 ? wheelTo : board.view.z) * Math.exp(-d * (e.ctrlKey ? .012 : .004)))); wheelAt = now;
+  if (Math.abs(d) < 30) { board.zoomTo(wheelTo, p.x, p.y); drawXY(); wheel = setTimeout(saveSoon, 140); } // 트랙패드는 그대로, 마우스 휠은 한 칸씩 끊기므로 이어 줌
+  else board.settle(p.x, p.y, Math.log(wheelTo / board.view.z) / 130, () => { drawXY(); saveSoon(); });
 }, { passive: false });
 ['gesturestart', 'dblclick'].forEach(n => document.addEventListener(n, e => e.preventDefault())); // 사파리 화면 확대 막기
 
 // ---------- 아래 버튼 ----------
 $('homeBtn').innerHTML = bitSvg('home') + '<span>집</span>';
 $('recordBtn').innerHTML = bitSvg('cup') + '<span>기록</span>';
-$('homeBtn').onclick = () => { cancelAnimationFrame(glide); board.stop(); board.view.x = 0; board.view.y = 0; board.view.zi = 5; board.draw(); drawXY(); saveSoon(); };
+$('homeBtn').onclick = () => { cancelAnimationFrame(glide); board.stop(); board.fly(0, 0, ZHOME, () => { drawXY(); saveSoon(); }); };
 $('themeBtn').onclick = () => applyTheme(theme === 'dark' ? 'light' : 'dark');
 function drawSound() { const on = sound.isOn(); $('soundBtn').innerHTML = bitSvg(on ? 'sound' : 'mute') + '<span>소리</span>'; $('soundBtn').setAttribute('aria-label', on ? '소리 끄기' : '소리 켜기'); $('soundBtn').classList.toggle('dim', !on); }
 $('soundBtn').onclick = () => { if (sound.toggle()) sound.play('flag'); drawSound(); };
@@ -214,7 +221,7 @@ async function begin() {
     game = createGame(old.meta.seed);
     for (const [sx, sy, d] of old.sectors) game.unpack(sx, sy, d);
     game.recount();
-    Object.assign(board.view, old.meta.view || {});
+    const v = old.meta.view || {}; Object.assign(board.view, { x: v.x || 0, y: v.y || 0, z: v.z || [2, 4, 8, 16, 24, 32, 48][v.zi] || ZHOME }); // zi: 버전 2까지의 크기
   } else {
     game = createGame(goodSeed(() => crypto.getRandomValues(new Uint32Array(1))[0]));
     game.start(); if (store) saveNow();
